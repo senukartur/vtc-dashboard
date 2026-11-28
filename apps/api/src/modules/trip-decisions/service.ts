@@ -39,9 +39,9 @@ import { selectQuality } from "../reconciliation/quality.js";
 import type { Reconciliation } from "../reconciliation/service.js";
 import { canonicalJson, contentHash, numberDecimal } from "../sources/contracts/canonical.js";
 import type { NormalizedTripEvidence } from "../sources/contracts/evidence.js";
+import type { ResolutionValue } from "../trips/adjudication.js";
 import { damageRevisionReasons } from "../trips/adjudication.js";
 import type { TripState } from "../trips/groups.js";
-import type { ResolutionValue } from "../trips/adjudication.js";
 import { ingestionConflictCodes, type Trips } from "../trips/service.js";
 import {
   blockedOnlyByEditable,
@@ -307,19 +307,34 @@ export function createTripDecisions(
         else throw error;
       }
     const histories = [];
-    for (const e of evidence) {
+    const history = async (e: NormalizedTripEvidence) => {
       const h = await ports.qualifications.lookupInTransaction(
         tx,
         e,
         await confirmation(tx, row, e, at()),
       );
-      histories.push([
-        e.factRevisionId,
+      return [
         h.status,
         h.status === "resolved" ? h.assignmentId : h.reasonCode,
         h.status === "resolved" ? [h.levelId, h.editVersion] : null,
         ...(h.status === "resolved" && Object.keys(h.trailerGroups ?? {}).length
           ? [h.trailerGroups]
+          : []),
+      ];
+    };
+    for (const e of evidence) {
+      const own = await history(e);
+      // A direct accept checks the projected reviewer confirmation (VTC-173), whose confirmed start
+      // can resolve a level the source fact cannot. Fence that history too, with the same pure
+      // eligibility as `confirmable`; hashes of other facts stay unchanged.
+      const confirmed =
+        e.factRevisionId === row.currentFactId ? reviewerConfirmation(e, at()) : null;
+      const projected = confirmed && (await history(confirmedEvidence(e, confirmed)));
+      histories.push([
+        e.factRevisionId,
+        ...own,
+        ...(projected && canonicalJson(projected) !== canonicalJson(own)
+          ? [{ confirmed: projected }]
           : []),
       ]);
     }

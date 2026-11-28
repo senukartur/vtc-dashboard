@@ -6304,6 +6304,64 @@ test("accepting a confirmed checkpoint start attributes the level by the reviewe
   expect(await credit(r.tripId)).toMatchObject({ credited: true, factId: derivedId });
 });
 
+test("a level edit after the review read fences an accept whose level only the confirmed start resolves", async () => {
+  const on = stage3Modules(),
+    driver = await member();
+  const p = partialPayload("complete");
+  p.snapshot.start = { utcMs: instant - 60000, basis: "checkpoint", eventSeq: null };
+  const r = await on.receive(p, driver);
+  const body = (read: Awaited<ReturnType<typeof on.tripDecisions.reviewStage3>>) => ({
+    decision: "accept" as const,
+    factRevisionId: read.data.factRevisionId,
+    reviewedRevisionId: read.data.factRevisionId,
+    proposalId: null,
+  });
+  try {
+    const read = await on.tripDecisions.reviewStage3(dispatcher, r.tripId);
+    // The source fact alone cannot attribute a level; the reviewer saw the confirmed start's.
+    expect(read.data.qualificationCheck.level?.id).toBe(structuralLevels.ets2[0]);
+    expect(read.data.acceptance).toMatchObject({ mode: "ordinary", confirmation: {} });
+    const rows = await correctionRows(r.tripId);
+    expect(rows).toMatchObject({ resolutions: 0, decisions: 0, facts: 1 });
+    // A limit edit that the trip still passes, so only the support fence can refuse the accept.
+    await configureFirstLevel({ massMaxKg: "30000" });
+    expect((await state(r.tripId))?.version).toBe(read.version);
+    await expect(
+      on.tripDecisions.decide(dispatcher, r.tripId, newId(), read.version, body(read), true),
+    ).rejects.toMatchObject({ statusCode: 409, publicCode: "VERSION_CONFLICT" });
+    expect(await correctionRows(r.tripId)).toEqual(rows);
+    expect(await resolutionRows(r.tripId)).toEqual([]);
+    expect(await credit(r.tripId)).toBeUndefined();
+    expect((await state(r.tripId))?.decision).toBe("pending_review");
+    // A fresh read of the unchanged trip shows the edited level and accepts.
+    const fresh = await on.tripDecisions.reviewStage3(dispatcher, r.tripId);
+    expect(fresh.version).toBeGreaterThan(read.version);
+    expect(
+      fresh.data.qualificationCheck.rules.find((rule) => rule.rule === "cargo_mass"),
+    ).toMatchObject({ maxKg: "30000", result: "pass" });
+    const accepted = await on.tripDecisions.decide(
+      dispatcher,
+      r.tripId,
+      newId(),
+      fresh.version,
+      body(fresh),
+      true,
+    );
+    expect(accepted.data).toMatchObject({
+      outcome: "accepted",
+      basis: { attributionBasis: "staff_resolution" },
+    });
+    expect(await correctionRows(r.tripId)).toMatchObject({
+      resolutions: 1,
+      decisions: 1,
+      facts: 2,
+    });
+    expect(await credit(r.tripId)).toMatchObject({ credited: true });
+  } finally {
+    await configureFirstLevel({ massMaxKg: "20000" });
+  }
+});
+
 test.each([
   {
     name: "a receipt-time start",
