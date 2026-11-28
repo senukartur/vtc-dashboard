@@ -3287,7 +3287,7 @@ test("the driver corrects only unconfirmed telemetry facts and a different revie
   });
 });
 
-test("an approved correction with distance and times lifts the incomplete-recording blocker; direct acceptance stays blocked", async () => {
+test("an approved correction with distance and times lifts the incomplete-recording blocker and is credited; a direct accept would confirm the measured distance", async () => {
   const p = payload();
   p.contract.minor = 2;
   p.snapshot.recordingCompleteness = "partial";
@@ -3300,12 +3300,17 @@ test("an approved correction with distance and times lifts the incomplete-record
   expect(row).toMatchObject({ decision: "pending_review", recording: "partial" });
   expect(row?.reviewReasons).toContain("recording_not_supported");
   const review = await service.review(dispatcher, r.tripId);
-  expect(review.data.acceptance.mode).toBe("unavailable");
+  // Owner decision (VTC-173): the partial recording warns instead of blocking a reviewer's accept.
+  expect(review.data.acceptance).toMatchObject({
+    mode: "ordinary",
+    blockedReasonCodes: [],
+    confirmation: { reasonCodes: recordingGaps, creditedDistanceM: "123400" },
+  });
   expect(review.data.correctionReview).toMatchObject({
     canReturn: true,
+    blockedOnlyByEditable: false,
     clientReasonCodes: ["game-restart"],
   });
-  await expect(decide(r.tripId)).rejects.toMatchObject({ statusCode: 409 });
   const fields = ((await privateTrip(owner, r.tripId)).correction?.fields ?? []).map(
     (f) => f.field,
   );
@@ -3320,7 +3325,11 @@ test("an approved correction with distance and times lifts the incomplete-record
   const { result } = await approve(r.tripId, proposed.data.id);
   expect(result.data.outcome).toBe("accepted");
   expect((await state(r.tripId))?.recording).toBe("partial");
-  expect((await credit(r.tripId))?.actualDistanceM).toBe("130000.000000000000000000");
+  // The approved correction is credited with the driver's distance, not the measured one.
+  expect(await credit(r.tripId)).toMatchObject({
+    credited: true,
+    actualDistanceM: "130000.000000000000000000",
+  });
 });
 
 test("a return needs something correctable while a manual report can always be returned", async () => {
@@ -5912,6 +5921,17 @@ test("event v1.2 complete distance accounting shows actual distance while partia
     actualDistanceM: "123400",
     wholeTripDistanceSupported: false,
   });
+  // The recording gaps would be confirmed on accept; the unproven trailer still blocks it.
+  expect(review.data.acceptance).toEqual({
+    mode: "unavailable",
+    blockedReasonCodes: ["trailer_context_unknown"],
+    confirmation: {
+      reasonCodes: ["recording_not_supported", "whole_trip_distance_unknown"],
+      creditedDistanceM: "123400",
+      actualStartAt: new Date(Date.parse(iso()) - 60000).toISOString(),
+      actualCompletedAt: iso(),
+    },
+  });
 });
 test("event v1.2 complete distance accounting accepts a complete recording despite a client fuel accounting reason", async () => {
   const p = payload();
@@ -5945,6 +5965,609 @@ test("event v1.2 complete distance accounting accepts a complete recording despi
   const held = await state((await receive(legacy)).tripId);
   expect(held).toMatchObject({ decision: "pending_review" });
   expect(held?.reviewReasons).toContain("whole_trip_distance_unknown");
+});
+
+// VTC-173: a reviewer may accept a partial telemetry recording on the distance it measured.
+const MEASURED_M = 362577.1484375;
+type Quantity = Telemetry["snapshot"]["observedDistance"];
+// The wire quantities carry their unit; the payload type leaves it out.
+const quantity = (value: number | null, unit: "m" | "kg" = "m"): Quantity => {
+  const wire =
+    value === null
+      ? { available: false as const, reason: "not-observed", unit }
+      : { available: true as const, value, unit };
+  return wire;
+};
+/** A delivered v1.2 trip the client recorded only in part; every other required fact is known. */
+function partialPayload(distance: "partial" | "complete" = "partial") {
+  const p = payload();
+  p.contract.minor = 2;
+  p.snapshot.recordingCompleteness = "partial";
+  p.snapshot.evidence.reasons = ["game-restart"];
+  p.snapshot.evidence.ruleContextComplete = false;
+  p.snapshot.hardModeResult = "qualified";
+  p.snapshot.accounting = { distance, fuel: "partial" };
+  p.snapshot.observedDistance = quantity(MEASURED_M);
+  p.snapshot.deliveredDistance = quantity(MEASURED_M);
+  p.snapshot.job.cargoMass = quantity(16750.400390625, "kg");
+  return p;
+}
+const recordingGaps = [
+  "actual_distance_unknown",
+  "recording_not_supported",
+  "whole_trip_distance_unknown",
+];
+function stage3Modules() {
+  const on = composedModules(undefined, true);
+  const { trips, manualReports, tripDecisions } = on;
+  if (!trips || !manualReports || !tripDecisions) throw new Error("SYNTHETIC_COMPOSITION_MISSING");
+  return {
+    trips,
+    manualReports,
+    tripDecisions,
+    receive: (p: Telemetry, who: Actor, target?: { tripId: string; expectedVersion: number }) =>
+      retryTransaction(unit, (tx) =>
+        trips.storeInTransaction(tx, "ets2telemetry", p, {
+          ownerUserId: who.userId,
+          connection: { state: "unknown", referenceId: null },
+          ...(target ? { canonical: target } : {}),
+        }),
+      ),
+    /** A Stage 3 direct acceptance of the reviewed telemetry fact, without a note. */
+    accept: async (
+      id: string,
+      reviewer = dispatcher,
+      commandKey = newId(),
+      extra: { reason?: string } = {},
+    ) => {
+      const review = await tripDecisions.reviewStage3(reviewer, id);
+      return tripDecisions.decide(
+        reviewer,
+        id,
+        commandKey,
+        review.version,
+        {
+          decision: "accept",
+          factRevisionId: review.data.factRevisionId,
+          reviewedRevisionId: review.data.factRevisionId,
+          proposalId: null,
+          ...extra,
+        },
+        true,
+      );
+    },
+  };
+}
+async function resolutionRows(tripId: string) {
+  const [rows] = await control.execute<RowDataPacket[]>(
+    "SELECT CAST(author_id AS CHAR) author, CAST(base_fact_id AS CHAR) base, reason, changes, evidence_ids evidenceIds FROM trip_resolutions WHERE trip_id=?",
+    [tripId],
+  );
+  return rows;
+}
+async function progressOf(who: Actor) {
+  return (await qualifications.list(who, "ets2")).mine?.progress;
+}
+
+test("a reviewer accepts a partial recording on the measured distance, recorded as a reviewer confirmation", async () => {
+  const on = stage3Modules(),
+    driver = await member(),
+    startAt = new Date(instant - 60000).toISOString(),
+    completedAt = iso();
+  const before = await progressOf(driver);
+  const r = await on.receive(partialPayload(), driver),
+    row = await state(r.tripId);
+  // Automatic acceptance stays strict (AC5).
+  expect(row).toMatchObject({
+    decision: "pending_review",
+    recording: "partial",
+    actualDistanceM: null,
+  });
+  expect(row?.reviewReasons).toEqual(expect.arrayContaining(recordingGaps));
+  expect(await credit(r.tripId)).toBeUndefined();
+  const sourceFactId = row?.currentFactId as string;
+  const [sourceBefore] = await control.execute<RowDataPacket[]>(
+    "SELECT kind, actual_distance_m, measured_segment_m, whole_trip_distance_supported, start_basis, start_verified FROM trip_facts WHERE id=?",
+    [sourceFactId],
+  );
+
+  // The review shows the gaps as a confirmation, not as blockers, and checks the measured distance.
+  for (const review of [
+    await on.tripDecisions.reviewStage3(dispatcher, r.tripId),
+    await on.tripDecisions.review(dispatcher, r.tripId),
+  ]) {
+    expect(review.data.factRevisionId).toBe(sourceFactId);
+    expect(review.data.acceptance).toEqual({
+      mode: "ordinary",
+      blockedReasonCodes: [],
+      confirmation: {
+        reasonCodes: recordingGaps,
+        creditedDistanceM: "362577.1484375",
+        actualStartAt: startAt,
+        actualCompletedAt: completedAt,
+      },
+    });
+    expect(review.data.canDecide).toBe(true);
+    expect(review.data.qualificationCheck.rules).toContainEqual(
+      expect.objectContaining({ rule: "distance", result: "pass", observedM: "362577.1484375" }),
+    );
+    expect(review.data.evaluation).toMatchObject({
+      attributionBasis: "actual_start",
+      reportingAt: completedAt,
+    });
+  }
+  const review = await on.tripDecisions.reviewStage3(dispatcher, r.tripId);
+  // The source comparison keeps the raw source fact.
+  expect(review.data.sources.telemetry?.normalizedFacts).toMatchObject({
+    actualDistanceM: null,
+    wholeTripDistanceSupported: false,
+  });
+  expect((await state(r.tripId))?.version).toBe(review.version);
+
+  instant += 1000;
+  const commandKey = newId();
+  const accepted = await on.accept(r.tripId, dispatcher, commandKey);
+  expect(accepted.data).toMatchObject({
+    outcome: "accepted",
+    reviewerId: dispatcher.userId,
+    reviewedRevisionId: sourceFactId,
+    reason: null,
+    acceptedOverLimits: false,
+    reasonCodes: ["accepted_measured_distance", "supported_rules_passed"],
+    basis: { attributionAt: startAt, attributionBasis: "actual_start", reportingAt: completedAt },
+  });
+  const derivedId = accepted.data.basis.factRevisionId;
+  expect(derivedId).not.toBe(sourceFactId);
+  expect(await state(r.tripId)).toMatchObject({
+    decision: "accepted",
+    reviewHold: false,
+    currentFactId: derivedId,
+    recording: "partial",
+    actualDistanceM: "362577.148437500000000000",
+    actualStart: startAt,
+    actualEnd: completedAt,
+    reportingAt: completedAt,
+  });
+  // The measured distance is credited and counts towards qualification progress (AC3).
+  expect(await credit(r.tripId)).toMatchObject({
+    credited: true,
+    accepted: true,
+    factId: derivedId,
+    actualDistanceM: "362577.148437500000000000",
+  });
+  expect(await progressOf(driver)).toEqual({
+    trips: (before?.trips ?? 0) + 1,
+    distanceM: "362577.1484375",
+  });
+  const [stored] = await control.execute<RowDataPacket[]>(
+    "SELECT qualification_snapshot snapshot FROM trip_decisions WHERE id=?",
+    [accepted.data.id],
+  );
+  expect(stored[0]?.snapshot.rules).toContainEqual(
+    expect.objectContaining({ rule: "distance", observedM: "362577.1484375" }),
+  );
+
+  // Provenance: a reviewer-authored resolution on the untouched source fact, no driver proposal.
+  expect(await resolutionRows(r.tripId)).toEqual([
+    {
+      author: dispatcher.userId,
+      base: sourceFactId,
+      reason: "accepted_measured_distance",
+      changes: { actualDistanceM: "362577.1484375" },
+      evidenceIds: [],
+    },
+  ]);
+  expect(await correctionRows(r.tripId)).toMatchObject({
+    proposals: 0,
+    resolutions: 1,
+    decisions: 1,
+    facts: 2,
+  });
+  const [sourceAfter] = await control.execute<RowDataPacket[]>(
+    "SELECT kind, actual_distance_m, measured_segment_m, whole_trip_distance_supported, start_basis, start_verified FROM trip_facts WHERE id=?",
+    [sourceFactId],
+  );
+  expect(sourceAfter).toEqual(sourceBefore);
+  const derived = (
+    await unit.run((tx) => tripsService.adjudication.facts(tx, [derivedId], true))
+  ).get(derivedId)?.evidence;
+  expect(derived).toMatchObject({
+    recording: "partial",
+    wholeTripDistanceSupported: true,
+    actualDistanceM: { status: "known", value: "362577.1484375" },
+    start: { utc: startAt, basis: "event", verifiedActual: true },
+  });
+  expect(
+    derived?.actualDistanceM.status === "known" && derived.actualDistanceM.sourceField,
+  ).toMatch(/^resolution\/[0-9a-f-]{36}\/actualDistanceM$/);
+  expect((await audits(r.tripId)).filter((a) => a.operation === "report.reviewed")).toEqual([
+    { operation: "report.reviewed", actor: dispatcher.userId, reason: "staff_review" },
+  ]);
+  // The driver sees an accepted, final trip with the measured distance.
+  const view = await privateTrip(driver, r.tripId);
+  expect(view.summary.decision).toBe("accepted");
+  expect(view.effectiveFacts).toMatchObject({
+    actualDistanceM: "362577.1484375",
+    wholeTripDistanceSupported: true,
+  });
+  expect(view.correction?.canPropose ?? false).toBe(false);
+  // A decided trip has nothing left to confirm.
+  expect(
+    (await on.tripDecisions.reviewStage3(deputy, r.tripId)).data.acceptance.confirmation,
+  ).toBeUndefined();
+
+  // Exact replay returns the same decision without a second confirmation; changed input conflicts.
+  const replay = await on.tripDecisions.decide(
+    dispatcher,
+    r.tripId,
+    commandKey,
+    review.version,
+    {
+      decision: "accept",
+      factRevisionId: sourceFactId,
+      reviewedRevisionId: sourceFactId,
+      proposalId: null,
+    },
+    true,
+  );
+  expect(replay.data).toEqual(accepted.data);
+  await expect(
+    on.tripDecisions.decide(
+      dispatcher,
+      r.tripId,
+      commandKey,
+      review.version,
+      {
+        decision: "accept",
+        factRevisionId: sourceFactId,
+        reviewedRevisionId: sourceFactId,
+        proposalId: null,
+        reason: "Fictional changed note",
+      },
+      true,
+    ),
+  ).rejects.toMatchObject({ statusCode: 409, publicCode: "IDEMPOTENCY_CONFLICT" });
+  expect(await correctionRows(r.tripId)).toMatchObject({ resolutions: 1, decisions: 1, facts: 2 });
+  expect(await progressOf(driver)).toEqual({
+    trips: (before?.trips ?? 0) + 1,
+    distanceM: "362577.1484375",
+  });
+
+  // A later staff rejection removes the credit; a late source revision keeps the result for review.
+  instant += 1000;
+  const rejected = await on.tripDecisions.decide(
+    deputy,
+    r.tripId,
+    newId(),
+    (await on.tripDecisions.reviewStage3(deputy, r.tripId)).version,
+    {
+      decision: "reject",
+      factRevisionId: derivedId,
+      reviewedRevisionId: derivedId,
+      proposalId: null,
+      reason: "Fictional later rejection",
+    },
+    true,
+  );
+  expect(rejected.data.outcome).toBe("rejected");
+  expect(await credit(r.tripId)).toMatchObject({ credited: false });
+  expect((await progressOf(driver))?.trips).toBe(before?.trips ?? 0);
+});
+
+test("accepting a confirmed checkpoint start attributes the level by the reviewer's confirmation", async () => {
+  const on = stage3Modules(),
+    driver = await member(),
+    startAt = new Date(instant - 60000).toISOString();
+  const p = partialPayload("complete");
+  p.snapshot.start = { utcMs: instant - 60000, basis: "checkpoint", eventSeq: null };
+  const r = await on.receive(p, driver);
+  expect((await state(r.tripId))?.reviewReasons).toEqual(
+    expect.arrayContaining(["actual_start_unknown", "recording_not_supported"]),
+  );
+  const review = await on.tripDecisions.reviewStage3(dispatcher, r.tripId);
+  expect(review.data.acceptance).toMatchObject({
+    mode: "ordinary",
+    confirmation: {
+      reasonCodes: [
+        "actual_distance_unknown",
+        "actual_start_unknown",
+        "recording_not_supported",
+        "whole_trip_distance_unknown",
+      ],
+      creditedDistanceM: "362577.1484375",
+      actualStartAt: startAt,
+    },
+  });
+  expect(review.data.evaluation).toMatchObject({
+    attributionAt: startAt,
+    attributionBasis: "staff_resolution",
+  });
+  const accepted = await on.accept(r.tripId, dispatcher, newId(), { reason: "Fictional check" });
+  expect(accepted.data).toMatchObject({
+    outcome: "accepted",
+    reason: "Fictional check",
+    basis: { attributionAt: startAt, attributionBasis: "staff_resolution" },
+  });
+  expect(await resolutionRows(r.tripId)).toEqual([
+    expect.objectContaining({
+      author: dispatcher.userId,
+      reason: "Fictional check",
+      changes: { actualDistanceM: "362577.1484375", actualStartAt: startAt },
+    }),
+  ]);
+  const derivedId = accepted.data.basis.factRevisionId;
+  const derived = (
+    await unit.run((tx) => tripsService.adjudication.facts(tx, [derivedId], true))
+  ).get(derivedId)?.evidence;
+  expect(derived?.start).toEqual({ utc: startAt, basis: "staff-resolution", verifiedActual: true });
+  expect(await state(r.tripId)).toMatchObject({ actualStart: startAt, decision: "accepted" });
+  expect(await credit(r.tripId)).toMatchObject({ credited: true, factId: derivedId });
+});
+
+test.each([
+  {
+    name: "a receipt-time start",
+    change: (p: Telemetry) => {
+      p.snapshot.start = { utcMs: instant - 60000, basis: "receipt", eventSeq: null };
+    },
+  },
+  {
+    name: "a clock anomaly",
+    change: (p: Telemetry) => {
+      p.snapshot.evidence.clockAnomaly = true;
+    },
+  },
+  {
+    name: "a start after the completion",
+    change: (p: Telemetry) => {
+      p.snapshot.start.utcMs = instant + 60000;
+    },
+  },
+  {
+    name: "no measured distance",
+    change: (p: Telemetry) => {
+      p.snapshot.observedDistance = quantity(null);
+      p.snapshot.deliveredDistance = quantity(null);
+    },
+  },
+  {
+    name: "a zero measured distance",
+    change: (p: Telemetry) => {
+      p.snapshot.observedDistance = quantity(0);
+      p.snapshot.deliveredDistance = quantity(0);
+    },
+  },
+])("a partial recording with $name still needs the driver's correction", async ({ change }) => {
+  const on = stage3Modules(),
+    driver = await member(),
+    p = partialPayload();
+  change(p);
+  const r = await on.receive(p, driver);
+  expect((await state(r.tripId))?.decision).toBe("pending_review");
+  const review = await on.tripDecisions.reviewStage3(dispatcher, r.tripId);
+  expect(review.data.acceptance.mode).toBe("unavailable");
+  expect(review.data.acceptance.confirmation).toBeUndefined();
+  expect(review.data.acceptance.blockedReasonCodes).toEqual(
+    expect.arrayContaining(["recording_not_supported", "whole_trip_distance_unknown"]),
+  );
+  expect(review.data.correctionReview).toMatchObject({
+    canReturn: true,
+    blockedOnlyByEditable: true,
+  });
+  const rows = await correctionRows(r.tripId);
+  await expect(on.accept(r.tripId)).rejects.toMatchObject({
+    statusCode: 409,
+    publicCode: "RESOLUTION_REQUIRED",
+  });
+  expect(await correctionRows(r.tripId)).toEqual(rows);
+  expect(rows).toMatchObject({ resolutions: 0, decisions: 0 });
+  expect(await credit(r.tripId)).toBeUndefined();
+});
+
+test("an unknown required fact, an unresolved level, a manual report or the owner keep the confirmation from accepting", async () => {
+  const on = stage3Modules(),
+    driver = await member();
+  // A restarted trip without a proven trailer: the trailer blocks, the recording gaps only warn.
+  const unknownTrailer = partialPayload();
+  unknownTrailer.snapshot.trailers = { complete: false, items: [] };
+  const trailerTrip = await on.receive(unknownTrailer, driver);
+  const blocked = await on.tripDecisions.reviewStage3(dispatcher, trailerTrip.tripId);
+  expect(blocked.data.acceptance).toMatchObject({
+    mode: "unavailable",
+    blockedReasonCodes: ["trailer_context_unknown"],
+    confirmation: { reasonCodes: recordingGaps },
+  });
+  expect(blocked.data.correctionReview?.canReturn).toBe(true);
+  await expect(on.accept(trailerTrip.tripId)).rejects.toMatchObject({
+    statusCode: 409,
+    publicCode: "RESOLUTION_REQUIRED",
+  });
+  expect(await correctionRows(trailerTrip.tripId)).toMatchObject({ resolutions: 0, decisions: 0 });
+  // The return for fixes still works on it.
+  const returned = await on.tripDecisions.decide(
+    dispatcher,
+    trailerTrip.tripId,
+    newId(),
+    blocked.version,
+    {
+      decision: "reject",
+      factRevisionId: blocked.data.factRevisionId,
+      reviewedRevisionId: blocked.data.factRevisionId,
+      proposalId: null,
+      reason: "Fictional missing trailer",
+      returnForFixes: true,
+    },
+    true,
+  );
+  expect(returned.data.reasonCodes).toContain("returned_for_fixes");
+
+  // No qualification level at the start: the level history blocks.
+  const unassigned = partialPayload();
+  unassigned.snapshot.start.utcMs = Date.parse("2026-10-01T10:00:00.000Z");
+  const early = await on.receive(unassigned, driver);
+  const history = await on.tripDecisions.reviewStage3(dispatcher, early.tripId);
+  expect(history.data.acceptance.mode).toBe("unavailable");
+  expect(history.data.acceptance.blockedReasonCodes).not.toEqual(
+    expect.arrayContaining(["recording_not_supported"]),
+  );
+  await expect(on.accept(early.tripId)).rejects.toMatchObject({ statusCode: 409 });
+  expect(await correctionRows(early.tripId)).toMatchObject({ resolutions: 0, decisions: 0 });
+
+  // A group with a manual report keeps its own rules.
+  const submitted = await report(driver, on.manualReports);
+  const before = await state(submitted.tripId);
+  await on.receive(partialPayload(), driver, {
+    tripId: submitted.tripId,
+    expectedVersion: before?.version as number,
+  });
+  const mixed = await on.tripDecisions.reviewStage3(dispatcher, submitted.tripId);
+  expect(mixed.data.acceptance.confirmation).toBeUndefined();
+  expect(mixed.data.acceptance.mode).toBe("unavailable");
+
+  // The owner never reviews the trip; a legacy reviewer-author gets no confirmation either.
+  const author = await member(["driver", "dispatcher"]),
+    own = await on.receive(partialPayload(), author);
+  await expect(on.tripDecisions.reviewStage3(author, own.tripId)).rejects.toMatchObject({
+    statusCode: 403,
+    publicCode: "SELF_REVIEW_FORBIDDEN",
+  });
+  const legacy = await service.review(author, own.tripId);
+  expect(legacy.data.acceptance.confirmation).toBeUndefined();
+  expect(legacy.data.acceptance.mode).toBe("unavailable");
+  await expect(
+    service.decide(author, own.tripId, newId(), legacy.version, {
+      decision: "accept",
+      factRevisionId: legacy.data.factRevisionId,
+      reviewedRevisionId: legacy.data.factRevisionId,
+      proposalId: null,
+      reason: "Fictional own acceptance",
+    }),
+  ).rejects.toMatchObject({ statusCode: 409 });
+  expect(await correctionRows(own.tripId)).toMatchObject({ resolutions: 0, decisions: 0 });
+  // Another reviewer can still accept it.
+  expect((await on.accept(own.tripId)).data.outcome).toBe("accepted");
+});
+
+test("a driver correction is decided first and its distance wins over the measured one", async () => {
+  const on = stage3Modules(),
+    driver = await member();
+  const r = await on.receive(partialPayload(), driver);
+  const proposed = await correct(r.tripId, { actualDistanceM: "130000" }, driver);
+  // While the correction waits, the reviewer decides it rather than the measured distance.
+  const pending = await on.tripDecisions.reviewStage3(dispatcher, r.tripId);
+  expect(pending.data.acceptance.confirmation).toBeUndefined();
+  expect(pending.data.acceptance.mode).toBe("unavailable");
+  expect(pending.data.correctionReview?.proposalAcceptance?.mode).toBe("ordinary");
+  const rows = await correctionRows(r.tripId);
+  await expect(on.accept(r.tripId)).rejects.toMatchObject({ statusCode: 409 });
+  expect(await correctionRows(r.tripId)).toEqual(rows);
+  const { result } = await approve(r.tripId, proposed.data.id);
+  expect(result.data.outcome).toBe("accepted");
+  expect(result.data.reasonCodes).not.toContain("accepted_measured_distance");
+  // The approved correction of a partial recording is credited with the driver's distance (AC7).
+  expect(await credit(r.tripId)).toMatchObject({
+    credited: true,
+    actualDistanceM: "130000.000000000000000000",
+  });
+  expect(await resolutionRows(r.tripId)).toEqual([
+    expect.objectContaining({ author: driver.userId, changes: { actualDistanceM: "130000" } }),
+  ]);
+  expect((await progressOf(driver))?.distanceM).toBe("130000");
+});
+
+test("concurrent accepts, a newer source revision and a stale over-limit flag confirm at most once", async () => {
+  const on = stage3Modules(),
+    driver = await member();
+  // Two reviewers accept the same review version: one confirmation, decision and credit.
+  const raced = await on.receive(partialPayload(), driver),
+    seen = await on.tripDecisions.reviewStage3(dispatcher, raced.tripId);
+  const body = {
+    decision: "accept" as const,
+    factRevisionId: seen.data.factRevisionId,
+    reviewedRevisionId: seen.data.factRevisionId,
+    proposalId: null,
+  };
+  const results = await Promise.allSettled(
+    [dispatcher, deputy].map((who) =>
+      on.tripDecisions.decide(who, raced.tripId, newId(), seen.version, body, true),
+    ),
+  );
+  expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+  expect(results.find((result) => result.status === "rejected")).toMatchObject({
+    reason: { statusCode: 409 },
+  });
+  expect(await correctionRows(raced.tripId)).toMatchObject({
+    resolutions: 1,
+    decisions: 1,
+    facts: 2,
+  });
+  expect(await credit(raced.tripId)).toMatchObject({ credited: true, version: 1 });
+
+  // A newer source revision after the review read: nothing is confirmed on the obsolete one.
+  const p = partialPayload(),
+    stale = await on.receive(p, driver),
+    read = await on.tripDecisions.reviewStage3(dispatcher, stale.tripId);
+  const later = structuredClone(p);
+  later.eventId = newId();
+  later.revision = p.revision + 1;
+  later.type = "trip.corrected";
+  later.snapshot.observedDistance = quantity(370000);
+  await on.receive(later, driver);
+  const rows = await correctionRows(stale.tripId);
+  await expect(
+    on.tripDecisions.decide(
+      dispatcher,
+      stale.tripId,
+      newId(),
+      read.version,
+      {
+        decision: "accept",
+        factRevisionId: read.data.factRevisionId,
+        reviewedRevisionId: read.data.factRevisionId,
+        proposalId: null,
+      },
+      true,
+    ),
+  ).rejects.toMatchObject({ statusCode: 409 });
+  expect(await correctionRows(stale.tripId)).toEqual(rows);
+  expect(rows).toMatchObject({ resolutions: 0, decisions: 0 });
+
+  // An over-limit flag on an ordinary confirmed accept rolls the derived fact back.
+  const flagged = await receive(partialPayload());
+  const before = await correctionRows(flagged.tripId);
+  await expect(overLimitDecide(flagged.tripId, true)).rejects.toMatchObject({
+    statusCode: 409,
+    publicCode: "RESOLUTION_REQUIRED",
+  });
+  expect(await correctionRows(flagged.tripId)).toEqual(before);
+  expect(before).toMatchObject({ resolutions: 0, facts: 1 });
+  expect((await state(flagged.tripId))?.decision).toBe("pending_review");
+  // The legacy direct accept records the same confirmation.
+  const legacy = await decide(flagged.tripId);
+  expect(legacy.data.reasonCodes).toEqual(["accepted_measured_distance", "supported_rules_passed"]);
+  expect(await resolutionRows(flagged.tripId)).toEqual([
+    expect.objectContaining({ author: dispatcher.userId, reason: "Fictional evidence review" }),
+  ]);
+});
+
+test("a late source revision after a confirmed acceptance keeps the result and credit for review", async () => {
+  const on = stage3Modules(),
+    driver = await member(),
+    p = partialPayload();
+  const r = await on.receive(p, driver);
+  const accepted = await on.accept(r.tripId);
+  const kept = await credit(r.tripId);
+  expect(kept).toMatchObject({ credited: true, factId: accepted.data.basis.factRevisionId });
+  const later = structuredClone(p);
+  later.eventId = newId();
+  later.revision = p.revision + 1;
+  later.type = "trip.corrected";
+  later.snapshot.observedDistance = quantity(370000);
+  await on.receive(later, driver);
+  const row = await state(r.tripId);
+  expect(row).toMatchObject({ decision: "accepted", reviewHold: true });
+  expect(row?.reviewReasons).toContain("confirmed_facts_require_review");
+  expect(await credit(r.tripId)).toEqual(kept);
 });
 
 const qualityHolds = [
@@ -6006,9 +6629,20 @@ test("a restarted telemetry trip advances through every revision to its delivere
   expect(row?.reviewReasons).toEqual(
     expect.arrayContaining(["recording_not_supported", "trailer_context_unknown"]),
   );
-  expect(
-    (await service.review(dispatcher, tripId as string)).data.trip.effectiveFacts,
-  ).toMatchObject({ factRevisionId: row?.currentFactId, actualCompletedAt: iso() });
+  const review = await service.review(dispatcher, tripId as string);
+  expect(review.data.trip.effectiveFacts).toMatchObject({
+    factRevisionId: row?.currentFactId,
+    actualCompletedAt: iso(),
+  });
+  // Only the unknown trailer blocks a reviewer; the partial recording is a confirmation.
+  expect(review.data.acceptance).toMatchObject({
+    mode: "unavailable",
+    blockedReasonCodes: ["trailer_context_unknown"],
+    confirmation: {
+      reasonCodes: expect.arrayContaining(recordingGaps),
+      creditedDistanceM: "123400",
+    },
+  });
   expect(await credit(tripId as string)).toBeUndefined();
 });
 
