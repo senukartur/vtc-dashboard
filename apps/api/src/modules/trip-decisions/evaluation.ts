@@ -82,6 +82,91 @@ function correctedRecording(e: NormalizedTripEvidence) {
     !!e.end.utc
   );
 }
+/** Decision reason code of an acceptance on the reviewer-confirmed measured distance (VTC-173). */
+export const ACCEPTED_MEASURED_DISTANCE = "accepted_measured_distance";
+// Times a reviewer may confirm. Receipt time never substitutes for a trip fact (telemetry v1).
+const CONFIRMABLE_TIME_BASES: ReadonlySet<string> = new Set(["event", "checkpoint", "last-known"]);
+export interface ReviewerConfirmation {
+  /** Source-reported values the acceptance records as a reviewer confirmation. */
+  changes: { actualDistanceM: string; actualStartAt?: string; actualCompletedAt?: string };
+  /** Acceptance gaps the confirmation clears. */
+  reasonCodes: string[];
+}
+/**
+ * What a human reviewer's acceptance confirms on a delivered telemetry fact the source did not
+ * fully verify (VTC-173): the measured distance becomes the trip distance, unverified recorded
+ * times become confirmed. Null when nothing needs confirming or a required fact is missing
+ * altogether: no positive measured distance, a missing, receipt-time or clock-anomalous time,
+ * times out of order or in the future. An approved author distance correction always governs.
+ */
+export function reviewerConfirmation(
+  e: NormalizedTripEvidence,
+  now: string,
+): ReviewerConfirmation | null {
+  if (e.provider !== "ets2telemetry" || e.outcome !== "delivered") return null;
+  const recording = e.recording !== "complete" && !correctedRecording(e),
+    startOpen = !e.start.verifiedActual || !e.start.utc,
+    endOpen = !e.end.verifiedActual || !e.end.utc,
+    distanceOpen = e.actualDistanceM.status !== "known";
+  const reasonCodes = [
+    ...(recording ? ["recording_not_supported"] : []),
+    ...(e.wholeTripDistanceSupported ? [] : ["whole_trip_distance_unknown"]),
+    ...(distanceOpen ? ["actual_distance_unknown"] : []),
+    ...(startOpen ? ["actual_start_unknown"] : []),
+    ...(endOpen ? ["actual_completion_unknown"] : []),
+  ];
+  if (!reasonCodes.length) return null;
+  if (
+    e.actualDistanceM.status === "known" &&
+    e.actualDistanceM.sourceField.startsWith("resolution/")
+  )
+    return null;
+  const measured = e.measuredSegmentM;
+  if (measured.status !== "known" || compareDecimal(measured.value, "0") <= 0) return null;
+  const quality = (e.provenance as { quality?: { clockAnomaly?: unknown } } | null)?.quality;
+  const anomaly = quality?.clockAnomaly === true || e.reasonCodes.includes("clock_anomaly");
+  for (const [open, time] of [
+    [startOpen, e.start],
+    [endOpen, e.end],
+  ] as const)
+    if (open && (!time.utc || !CONFIRMABLE_TIME_BASES.has(time.basis) || anomaly)) return null;
+  const start = e.start.utc as string,
+    end = e.end.utc as string;
+  if (start > end || start > now || end > now) return null;
+  return {
+    changes: {
+      actualDistanceM: measured.value,
+      ...(startOpen ? { actualStartAt: start } : {}),
+      ...(endOpen ? { actualCompletedAt: end } : {}),
+    },
+    reasonCodes: reasonCodes.sort(),
+  };
+}
+/**
+ * The fact a reviewer confirmation derives, projected in memory for the review read; it matches
+ * what Trips persist for the confirmation's resolution (the distance gets resolution provenance).
+ */
+export function confirmedEvidence(
+  e: NormalizedTripEvidence,
+  confirmation: ReviewerConfirmation,
+): NormalizedTripEvidence {
+  const projected = structuredClone(e);
+  projected.actualDistanceM = {
+    status: "known",
+    value: confirmation.changes.actualDistanceM,
+    sourceRecordId: e.sourceRecordId,
+    sourceField: "resolution/preview/actualDistanceM",
+  };
+  projected.wholeTripDistanceSupported = true;
+  for (const [field, key] of [
+    ["start", "actualStartAt"],
+    ["end", "actualCompletedAt"],
+  ] as const) {
+    const utc = confirmation.changes[key];
+    if (utc) projected[field] = { utc, basis: "staff-resolution", verifiedActual: true };
+  }
+  return projected;
+}
 // Knowledge and qualification gates of a non-open trip; callers handle open trips first.
 function examine(
   e: NormalizedTripEvidence,

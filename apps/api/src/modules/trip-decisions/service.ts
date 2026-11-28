@@ -52,13 +52,16 @@ import {
   returnedForFixes,
 } from "./corrections.js";
 import {
+  ACCEPTED_MEASURED_DISTANCE,
   ACCEPTED_OVER_LIMITS,
   acceptance,
   classify,
+  confirmedEvidence,
   editableFields,
   evaluationSnapshot,
   type Historical,
   qualificationSnapshot,
+  reviewerConfirmation,
 } from "./evaluation.js";
 import { type Page, pagination } from "./pagination.js";
 import { createReviewQueue } from "./review-queue.js";
@@ -524,6 +527,32 @@ export function createTripDecisions(
       (await ports.manual.hasPendingCorrectionsInTransaction(tx, members[0]?.id as string, lock))
     );
   }
+  /**
+   * The reviewer confirmation a direct acceptance of the current telemetry fact records (VTC-173).
+   * Never for the trip owner, a group with a manual report, a held damage correction or while an
+   * author correction waits for review: that correction is decided first and wins.
+   */
+  async function confirmable(
+    tx: TxContext,
+    prepared: Awaited<ReturnType<typeof prepare>>,
+    actor: Actor,
+    e: NormalizedTripEvidence,
+    heldCorrection: unknown,
+    instant: string,
+    lock: true | "share",
+  ) {
+    const { row } = prepared;
+    if (
+      heldCorrection ||
+      prepared.manual.reports.length ||
+      row.ownerId === actor.userId ||
+      e.factRevisionId !== row.currentFactId
+    )
+      return null;
+    const confirmed = reviewerConfirmation(e, instant);
+    if (!confirmed || (await hasPendingProposal(tx, prepared.members, lock))) return null;
+    return confirmed;
+  }
   async function commitDecision(
     tx: TxContext,
     prepared: Awaited<ReturnType<typeof prepare>>,
@@ -987,9 +1016,15 @@ export function createTripDecisions(
           ? correction.fact
           : (corrected ?? selectTelemetry(s.evidence, row.currentFactId))
         : null;
-      const evaluated = needsResolution ? correction.retained : (telemetry ?? e);
-      const decidedAt = at(),
-        confirmedAt = await confirmation(tx, row, evaluated, decidedAt),
+      const reviewed = needsResolution ? correction.retained : (telemetry ?? e);
+      const decidedAt = at();
+      // An accept would confirm the measured distance and recorded times: check that projection.
+      const confirmed =
+        reviewed === e
+          ? await confirmable(tx, prepared, actor, e, correction, decidedAt, "share")
+          : null;
+      const evaluated = confirmed ? confirmedEvidence(e, confirmed) : reviewed;
+      const confirmedAt = await confirmation(tx, row, evaluated, decidedAt),
         h = await ports.qualifications.lookupInTransaction(tx, evaluated, confirmedAt),
         blocked = manual.reports.some((r) => r.ownerId === actor.userId)
           ? ["self_review_forbidden"]
@@ -1011,7 +1046,7 @@ export function createTripDecisions(
           : assessed;
       const allowed = acceptance(evaluated, h, event, context, damage);
       let ownMode = allowed;
-      if (evaluated !== e) {
+      if (reviewed !== e) {
         const ownHistory = await ports.qualifications.lookupInTransaction(
           tx,
           e,
@@ -1049,6 +1084,14 @@ export function createTripDecisions(
               ...(correction && !corrected ? ["confirmed_facts_require_review"] : []),
             ]),
           ].sort(),
+          ...(confirmed && {
+            confirmation: {
+              reasonCodes: confirmed.reasonCodes,
+              creditedDistanceM: confirmed.changes.actualDistanceM,
+              actualStartAt: evaluated.start.utc as string,
+              actualCompletedAt: evaluated.end.utc as string,
+            },
+          }),
         },
         canDecide: blocked.length === 0 && !needsResolution,
         blockedReasonCodes: needsResolution
@@ -2040,6 +2083,42 @@ export function createTripDecisions(
                 await groupSources(tx, prepared.members, prepared.manual.reports.length),
               );
               if (!context?.canReturn) throw identityError(409);
+            }
+            // Accepting a partially verified telemetry fact records the reviewer's confirmation
+            // as a derived fact (VTC-173). The values come only from the locked source fact; any
+            // gate left on the derived fact rejects the command and rolls the resolution back.
+            const instant = at();
+            const confirmedFacts =
+              value.decision === "accept"
+                ? await confirmable(tx, prepared, actor, e, correction, instant, true)
+                : null;
+            if (confirmedFacts) {
+              const derived = await ports.trips.adjudication.derive(
+                tx,
+                prepared.row,
+                e,
+                newId(),
+                actor.userId,
+                {
+                  ...confirmedFacts.changes,
+                  reason: explanation ?? ACCEPTED_MEASURED_DISTANCE,
+                  evidenceIds: [],
+                },
+                instant,
+              );
+              return commitDecision(
+                tx,
+                prepared,
+                s,
+                derived,
+                "accepted",
+                explanation,
+                actor,
+                value.reviewedRevisionId,
+                confirmed,
+                e.factRevisionId,
+                [ACCEPTED_MEASURED_DISTANCE],
+              );
             }
             return commitDecision(
               tx,

@@ -529,3 +529,44 @@ test("the author's Stage 4 trip view adds safe sources, rule values, damage and 
   ];
   for (const [label, value] of mutations) expect(trip(value), label).toBe(false);
 });
+test("review acceptance may state what a direct accept confirms (VTC-173)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const examples = JSON.parse(
+    readFileSync(new URL("../../docs/contracts/dashboard/examples.json", import.meta.url), "utf8"),
+  );
+  const example = (id: string) => examples.cases.find((c: { id: string }) => c.id === id).response;
+  const confirmation = {
+    reasonCodes: ["recording_not_supported", "whole_trip_distance_unknown"],
+    creditedDistanceM: "362577.1484375",
+    actualStartAt: "2026-10-21T10:00:00.000Z",
+    actualCompletedAt: "2026-10-21T14:30:00.000Z",
+  };
+  for (const [schema, id] of [
+    ["EnvelopeReview", "getTripReview:success"],
+    ["TripStage3ReviewEnvelope", "getTripReview:stage-3-telemetry"],
+  ] as const) {
+    const check = validate.compile({ $ref: `urn:vtc:browser:v1#/$defs/${schema}` });
+    const response = example(id);
+    const withConfirmation = (value: unknown) => ({
+      ...response,
+      data: {
+        ...response.data,
+        acceptance: { mode: "ordinary", blockedReasonCodes: [], confirmation: value },
+      },
+    });
+    expect(check(response), id).toBe(true);
+    expect(response.data.acceptance.confirmation).toBeUndefined();
+    expect(check(withConfirmation(confirmation)), id).toBe(true);
+    const mutations: [string, unknown][] = [
+      ["extra property", { ...confirmation, confirmOverLimits: true }],
+      ["raw decimal spelling", { ...confirmation, creditedDistanceM: "362577.10" }],
+      ["negative distance", { ...confirmation, creditedDistanceM: "-1" }],
+      ["numeric distance", { ...confirmation, creditedDistanceM: 362577 }],
+      ["no reason codes", { ...confirmation, reasonCodes: [] }],
+      ["missing start", { ...confirmation, actualStartAt: undefined }],
+      ["time without milliseconds", { ...confirmation, actualCompletedAt: "2026-10-21T14:30:00Z" }],
+    ];
+    for (const [label, value] of mutations)
+      expect(check(withConfirmation(JSON.parse(JSON.stringify(value)))), label).toBe(false);
+  }
+});
