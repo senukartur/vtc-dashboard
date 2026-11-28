@@ -740,6 +740,8 @@ export const tripTranslations = {
     code_accepted_measured_distance: "Accepted on the distance measured by telemetry",
     confirmationTitle: "Accepting confirms facts the telemetry did not verify",
     confirmationDistance: "Distance to be credited: {{distance}} (measured by telemetry)",
+    confirmationDistanceBlocked:
+      "Distance to be credited once the blockers are fixed: {{distance}} (measured by telemetry)",
     technicalTitle: "Technical details",
     technicalNote: "Staff only: identifiers, versions, raw codes and file details.",
     tripId: "Trip ID",
@@ -1551,6 +1553,8 @@ export const tripTranslations = {
     code_accepted_measured_distance: "Принят по пробегу, замеренному телеметрией",
     confirmationTitle: "Принятие подтвердит данные, которые телеметрия не проверила",
     confirmationDistance: "Будет засчитано: {{distance}} (замер телеметрии)",
+    confirmationDistanceBlocked:
+      "Будет засчитано, когда препятствия устранят: {{distance}} (замер телеметрии)",
     technicalTitle: "Технические сведения",
     technicalNote: "Только для сотрудников: идентификаторы, версии, коды и сведения о файлах.",
     tripId: "ID рейса",

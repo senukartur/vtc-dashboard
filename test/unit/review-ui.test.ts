@@ -12,6 +12,7 @@ import {
 } from "../../apps/web/src/features/review/dispatch-model.ts";
 import {
   acceptConfirmation,
+  confirmationDistanceKey,
   decisionBody,
   decisionState,
   diffRows,
@@ -464,6 +465,42 @@ describe("accepting a partial telemetry recording (VTC-173)", () => {
       reason: "",
     });
     expect(schema("Review").safeParse(review).success).toBe(true);
+  });
+  test("a confirmation next to other blockers credits the distance only once they are fixed", () => {
+    const ready = confirming();
+    expect(confirmationDistanceKey(ready)).toBe("confirmationDistance");
+    const blocked = confirming();
+    blocked.acceptance = {
+      mode: "unavailable",
+      blockedReasonCodes: ["trailer_context_unknown"],
+      confirmation,
+    };
+    blocked.canDecide = true;
+    expect(schema("Review").safeParse(blocked).success).toBe(true);
+    // The warnings stay visible, but the credited line is conditional and accept is blocked.
+    expect(acceptConfirmation(blocked)).toEqual(confirmation);
+    expect(confirmationDistanceKey(blocked)).toBe("confirmationDistanceBlocked");
+    const state = decisionState({
+      review: blocked,
+      choice: "accept",
+      reason: "",
+      confirmed: false,
+      seconds: 0,
+      optionalAcceptReason: true,
+    });
+    expect(state.canSubmit).toBe(false);
+    expect(state.blocker).toBe("unavailable");
+    for (const locale of ["en", "ru"] as const) {
+      const dictionary = tripTranslations[locale];
+      expect(dictionary.confirmationDistanceBlocked).toContain("{{distance}}");
+      expect(dictionary.confirmationDistanceBlocked).not.toBe(dictionary.confirmationDistance);
+    }
+    expect(tripTranslations.en.confirmationDistanceBlocked).toBe(
+      "Distance to be credited once the blockers are fixed: {{distance}} (measured by telemetry)",
+    );
+    expect(tripTranslations.ru.confirmationDistanceBlocked).toBe(
+      "Будет засчитано, когда препятствия устранят: {{distance}} (замер телеметрии)",
+    );
   });
   test("review quantities are rounded, and unknown stays unavailable rather than zero", () => {
     expect(reviewQuantity("362577.1484375", "km", "en")).toBe("363 km");

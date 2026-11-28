@@ -32,6 +32,7 @@ import { stagedDecisionInput } from "./dispatch-model.js";
 import {
   acceptConfirmation,
   type Choice,
+  confirmationDistanceKey,
   type DiffRow,
   decisionBody,
   decisionChoices,
@@ -549,8 +550,10 @@ function LimitList({ id, rules }: { id?: string; rules: DTO["QualificationRuleCh
  */
 function AcceptConfirmation({
   confirmation,
+  distanceKey,
 }: {
   confirmation: DTO["ReviewAcceptanceConfirmation"];
+  distanceKey: ReturnType<typeof confirmationDistanceKey>;
 }) {
   const { t } = useTranslation("trips"),
     locale = useLocale(),
@@ -570,7 +573,7 @@ function AcceptConfirmation({
         ))}
       </ul>
       <p data-credited>
-        {t("confirmationDistance", {
+        {t(distanceKey, {
           distance: reviewQuantity(confirmation.creditedDistanceM, "km", locale),
         })}
       </p>
@@ -747,7 +750,9 @@ export function DecisionForm({
           {t("authorCanFix")}
         </p>
       )}
-      {confirms && <AcceptConfirmation confirmation={confirms} />}
+      {confirms && (
+        <AcceptConfirmation confirmation={confirms} distanceKey={confirmationDistanceKey(review)} />
+      )}
       <fieldset className="review-choice" aria-labelledby={headingId} data-choices={choices.length}>
         {choices.map((value) => {
           const Icon = icon[value];
