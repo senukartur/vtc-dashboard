@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { decimalShift, formatQuantity } from "../../shared/formatting.js";
 import { DataTable, type DataTableColumn } from "../../shared/ui/DataTable.js";
 import { formatDamage } from "../manual-reports/model.js";
 import { RecordedTelemetryFields } from "../trips/components.js";
+import { formatRounded } from "../trips/trip-page-model.js";
 import { type DTO, revisionFields } from "../trips/transport.js";
 import { EntityLabel, ReviewSection } from "./decision-parts.js";
+import { reviewQuantity } from "./review-model.js";
 
 export function SourceComparison({
   manual,
@@ -21,9 +22,10 @@ export function SourceComparison({
   const { t, i18n } = useTranslation("trips");
   const locale = i18n.resolvedLanguage === "en" ? "en" : "ru";
   const fields = manual ? revisionFields(manual) : null;
+  // Sources are compared as displayed: rounding noise between them is no difference.
   const quantity = (value: string | null | undefined, unit: "km" | "t") => ({
-    comparable: value == null ? null : decimalShift(value, 0),
-    text: formatQuantity(value ?? null, unit, locale),
+    comparable: value == null ? null : (formatRounded(value, unit, "en") ?? null),
+    text: reviewQuantity(value, unit, locale),
   });
   const formatter = new Intl.DateTimeFormat(locale, {
     year: "numeric",

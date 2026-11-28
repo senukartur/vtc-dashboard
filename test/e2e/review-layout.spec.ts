@@ -61,8 +61,9 @@ for (const locale of ["en", "ru"] as const)
         const comparison = panel(page).locator(".dispatch-comparison");
         const distance = comparison.getByRole("row", { name: new RegExp(labels.distance) });
         await expect(distance.getByRole("rowheader")).toContainText(labels.difference);
+        // Review quantities are rounded to whole kilometres (VTC-173).
         await expect(distance.getByRole("cell").nth(1)).toContainText(
-          locale === "en" ? "702.3 km" : "702,3 км",
+          locale === "en" ? "702 km" : "702 км",
         );
         await expect(
           comparison.getByRole("row", { name: new RegExp(labels.damage) }),
@@ -254,6 +255,96 @@ test(
     expect(mock.posts[0]?.headers["x-csrf-token"]).toBeTruthy();
   },
 );
+
+for (const locale of ["en", "ru"] as const)
+  test(
+    `Stage 3 partial telemetry recording warns, names the credited distance and rounds quantities (${locale})`,
+    browserCase(["@layout"]),
+    async ({ page }, info) => {
+      const mock = await mockReview(page, { staged: true, locale, partialRecording: true });
+      const words =
+        locale === "en"
+          ? {
+              title: "Accepting confirms facts the telemetry did not verify",
+              gaps: ["Telemetry recording is incomplete", "Whole-trip distance is unknown"],
+              credited: "Distance to be credited: 363 km (measured by telemetry)",
+              distance: "Actual driven distance",
+              mass: "Cargo mass",
+              km: "363 km",
+              t: "16.8 t",
+              plannedKm: "380 km",
+              accept: "Accept trip",
+              confirm: "Confirm",
+            }
+          : {
+              title: "Принятие подтвердит данные, которые телеметрия не проверила",
+              gaps: ["Запись телеметрии неполная", "Пробег за весь рейс неизвестен"],
+              credited: "Будет засчитано: 363 км (замер телеметрии)",
+              distance: "Фактический пробег",
+              mass: "Масса груза",
+              km: "363 км",
+              t: "16,8 т",
+              plannedKm: "380 км",
+              accept: "Принять рейс",
+              confirm: "Подтвердить",
+            };
+      await page.goto("/account/review?game=ats");
+      await catalogLanguage(page, locale);
+      await page.locator(`#trip-link-${reviewIds.telemetry}`).click();
+      await expect(panel(page).getByRole("heading", { level: 2 })).toBeVisible();
+      await settled(page);
+      // The gaps are warnings of the accept, not blockers, with the measured distance it credits.
+      const note = form(page).locator("[data-note=accept-confirmation]");
+      await expect(note).toBeVisible();
+      await expect(note).toHaveAttribute("role", "note");
+      await expect(note).toContainText(words.title);
+      await expect(note.locator("li")).toHaveText(words.gaps);
+      await expect(note.locator("[data-credited]")).toHaveText(words.credited);
+      await expect(note.locator("time")).toHaveCount(2);
+      await expect(form(page).locator("#review-choice-accept")).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      // Raw source decimals are rounded in the comparison and the trip facts.
+      const comparison = panel(page).locator(".dispatch-comparison");
+      const cell = (name: string) =>
+        comparison
+          .getByRole("row", { name: new RegExp(name) })
+          .getByRole("cell")
+          .nth(1);
+      await expect(cell(words.distance)).toHaveText(words.km);
+      await expect(cell(words.mass)).toHaveText(words.t);
+      const facts = panel(page).locator(".review-facts").filter({ hasText: words.plannedKm });
+      await expect(facts).toHaveCount(1);
+      await expect(facts).toContainText(words.km);
+      await expect(facts).toContainText(words.t);
+      for (const raw of [
+        "362.5771484375",
+        "362,5771484375",
+        "16.750400390625",
+        "16,750400390625",
+        "380.41225",
+        "380,41225",
+      ])
+        await expect(panel(page)).not.toContainText(raw);
+      expect(await brokenWords(form(page))).toEqual([]);
+      await capture(page, info, `stage-3-partial-recording-${locale}`);
+      // The accept is the ordinary command: no new flag, and the note stays optional.
+      await form(page).locator("#review-choice-accept").click();
+      await form(page).getByRole("button", { name: words.accept, exact: true }).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: words.confirm, exact: true })
+        .click();
+      await expect.poll(() => mock.posts.length).toBe(1);
+      expect(mock.posts[0]?.body).toEqual({
+        decision: "accept",
+        reviewedRevisionId: mock.states.telemetry.review.factRevisionId,
+        factRevisionId: mock.states.telemetry.review.factRevisionId,
+        proposalId: null,
+      });
+    },
+  );
 
 test(
   "Stage 3 duplicate dismissal and undo preserve the current version and old URL",

@@ -11,6 +11,7 @@ import {
   stagedReview,
 } from "../../apps/web/src/features/review/dispatch-model.ts";
 import {
+  acceptConfirmation,
   decisionBody,
   decisionState,
   diffRows,
@@ -22,6 +23,7 @@ import {
   queueParams,
   queueSearch,
   queueType,
+  reviewQuantity,
   reviewType,
   ruleFlag,
   shortDate,
@@ -414,6 +416,79 @@ describe("decision state", () => {
     expect(state(over, "accept").exceeded.map((rule) => rule.rule)).toEqual(["cargo_mass"]);
     expect(state(over, "accept", "Synthetic", true).canSubmit).toBe(true);
     expect(state(over, "reject")).toMatchObject({ canSubmit: true, needsConfirmation: false });
+  });
+});
+
+describe("accepting a partial telemetry recording (VTC-173)", () => {
+  const confirmation: DTO["ReviewAcceptanceConfirmation"] = {
+    reasonCodes: ["recording_not_supported", "whole_trip_distance_unknown"],
+    creditedDistanceM: "362577.1484375",
+    actualStartAt: "2026-10-21T10:00:00.000Z",
+    actualCompletedAt: "2026-10-21T14:30:00.000Z",
+  };
+  const confirming = () => {
+    const review = example<DTO["Review"]>("getTripReview:success");
+    review.acceptance = { mode: "ordinary", blockedReasonCodes: [], confirmation };
+    review.canDecide = true;
+    review.blockedReasonCodes = [];
+    return review;
+  };
+  test("the confirmation is shown for a direct decision only and does not block accept", () => {
+    const review = confirming();
+    expect(acceptConfirmation(review)).toEqual(confirmation);
+    expect(example<DTO["Review"]>("getTripReview:success").acceptance.confirmation).toBeUndefined();
+    expect(acceptConfirmation(example<DTO["Review"]>("getTripReview:success"))).toBeNull();
+    const proposal = {
+      proposal: {} as DTO["TripProposal"],
+      authored: true,
+      oldFormat: false,
+    };
+    expect(acceptConfirmation(review, proposal)).toBeNull();
+    const state = decisionState({
+      review,
+      choice: "accept",
+      reason: "",
+      confirmed: false,
+      seconds: 0,
+      optionalAcceptReason: true,
+    });
+    expect(state).toMatchObject({ canSubmit: true, blocker: null, needsConfirmation: false });
+    expect(state.blockedCodes).toEqual([]);
+    // The request stays the ordinary accept: the server derives the confirmation itself.
+    const body = decisionBody({ review, choice: "accept", reason: " ", confirmed: false });
+    expect(body).toEqual({
+      decision: "accept",
+      reviewedRevisionId: review.factRevisionId,
+      factRevisionId: review.factRevisionId,
+      proposalId: null,
+      reason: "",
+    });
+    expect(schema("Review").safeParse(review).success).toBe(true);
+  });
+  test("review quantities are rounded, and unknown stays unavailable rather than zero", () => {
+    expect(reviewQuantity("362577.1484375", "km", "en")).toBe("363 km");
+    expect(reviewQuantity("362577.1484375", "km", "ru")).toBe("363 км");
+    expect(reviewQuantity("16750.400390625", "t", "en")).toBe("16.8 t");
+    expect(reviewQuantity("16750.400390625", "t", "ru")).toBe("16,8 т");
+    expect(reviewQuantity("0", "km", "en")).toBe("0 km");
+    expect(reviewQuantity("400", "km", "en")).toBe("< 1 km");
+    for (const value of [null, undefined]) {
+      expect(reviewQuantity(value, "km", "en")).toBe("Unavailable");
+      expect(reviewQuantity(value, "t", "ru")).toBe("Недоступно");
+    }
+  });
+  test("the confirmation copy and decision code are bilingual", () => {
+    for (const dictionary of [tripTranslations.en, tripTranslations.ru]) {
+      expect(dictionary.code_accepted_measured_distance).toBeTruthy();
+      expect(dictionary.confirmationTitle).toBeTruthy();
+      expect(dictionary.confirmationDistance).toContain("{{distance}}");
+    }
+    expect(tripTranslations.en.code_accepted_measured_distance).toBe(
+      "Accepted on the distance measured by telemetry",
+    );
+    expect(tripTranslations.ru.code_accepted_measured_distance).toBe(
+      "Принят по пробегу, замеренному телеметрией",
+    );
   });
 });
 
