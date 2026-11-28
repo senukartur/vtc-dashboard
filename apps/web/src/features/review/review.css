@@ -585,6 +585,25 @@
   color: var(--destructive);
   font-weight: 700;
 }
+/* Warnings of an accept that confirms unverified telemetry facts (VTC-173): not a blocker. */
+.review-decision .review-confirmation {
+  border-color: var(--badge-warn-fg);
+  background: color-mix(in srgb, var(--badge-warn-bg) 55%, var(--surface));
+}
+.review-decision .review-confirmation .review-over-title {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  color: var(--badge-warn-fg);
+}
+.review-decision .review-confirmation .review-over-title svg {
+  flex: none;
+  margin-top: 2px;
+}
+.review-decision .review-confirmation [data-credited] {
+  color: var(--foreground);
+  font-weight: 600;
+}
 .review-decision .review-limits {
   display: grid;
   gap: 2px;

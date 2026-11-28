@@ -523,6 +523,17 @@ export function createFactRepository(unit: UnitOfWork) {
   };
 }
 
+/**
+ * Whether the whole-trip distance of a fact comes from a reviewed resolution (an approved author
+ * correction or a reviewer confirmation) rather than the source. Only derived facts carry it.
+ */
+export function resolvedDistance(evidence: NormalizedTripEvidence) {
+  return (
+    evidence.actualDistanceM.status === "known" &&
+    evidence.actualDistanceM.sourceField.startsWith("resolution/")
+  );
+}
+
 /** Cargo damage percentage of a telemetry fact; null when unknown or outside 0..1. */
 export function damagePercent(evidence: NormalizedTripEvidence): number | null {
   const damage = evidence.cargoDamageFraction;

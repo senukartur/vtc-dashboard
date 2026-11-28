@@ -20195,6 +20195,9 @@
               "maxLength": 128
             },
             "maxItems": 32
+          },
+          "confirmation": {
+            "$ref": "#/components/schemas/ReviewAcceptanceConfirmation"
           }
         },
         "required": [
@@ -20202,7 +20205,45 @@
           "blockedReasonCodes"
         ],
         "additionalProperties": false,
-        "description": "ordinary: accept without confirmOverLimits. over_limits: only qualification limits failed, the group has no telemetry source and no event exception; accept requires confirmOverLimits true. unavailable: accept returns 409; blockedReasonCodes explain why. Rejection is not limited by this mode, and self-review is reported separately by canDecide."
+        "description": "ordinary: accept without confirmOverLimits. over_limits: only qualification limits failed, the group has no telemetry source and no event exception; accept requires confirmOverLimits true. unavailable: accept returns 409; blockedReasonCodes explain why. Rejection is not limited by this mode, and self-review is reported separately by canDecide. confirmation is present when a direct accept of the delivered telemetry fact would confirm facts the source did not verify; mode and blockedReasonCodes already describe the trip with that confirmation applied."
+      },
+      "ReviewAcceptanceConfirmation": {
+        "type": "object",
+        "properties": {
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "creditedDistanceM": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+            "maxLength": 64
+          },
+          "actualStartAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "actualCompletedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          }
+        },
+        "required": [
+          "reasonCodes",
+          "creditedDistanceM",
+          "actualStartAt",
+          "actualCompletedAt"
+        ],
+        "additionalProperties": false,
+        "description": "What a direct accept confirms on a delivered telemetry trip the source did not fully verify (VTC-173). reasonCodes are the source gaps the confirmation clears (recording_not_supported, whole_trip_distance_unknown, actual_distance_unknown, actual_start_unknown, actual_completion_unknown). creditedDistanceM is the distance measured by telemetry that the accept credits, in metres. actualStartAt and actualCompletedAt are the recorded times the accept confirms or keeps. The accept is recorded as a reviewer confirmation with decision reason code accepted_measured_distance."
       },
       "TripReviewRevision": {
         "type": "object",

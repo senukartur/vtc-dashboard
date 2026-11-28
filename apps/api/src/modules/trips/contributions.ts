@@ -18,7 +18,7 @@ export interface QualificationProgressTotals {
   readonly completedDistanceM: string;
 }
 
-import { createFactRepository } from "./facts.js";
+import { createFactRepository, resolvedDistance } from "./facts.js";
 import { createTripGroups } from "./groups.js";
 export interface ContributionChange {
   tripId: string;
@@ -176,8 +176,10 @@ export function createContributionRegister(unit: UnitOfWork) {
         attribution.assignmentId !== null &&
         attribution.attributionAt !== null &&
         evidence.outcome === "delivered" &&
+        // A partial recording counts once a reviewed resolution supplied the whole-trip distance.
         (evidence.provider === "manual" ||
-          (evidence.recording === "complete" && evidence.wholeTripDistanceSupported)) &&
+          (evidence.wholeTripDistanceSupported &&
+            (evidence.recording === "complete" || resolvedDistance(evidence)))) &&
         actualDistanceM !== null &&
         compareDecimal(actualDistanceM, "0") > 0;
       const snapshot = {

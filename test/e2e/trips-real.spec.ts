@@ -193,7 +193,8 @@ test(
       await expect(distance.getByRole("rowheader")).toContainText("Different");
       const distances = distance.getByRole("cell");
       await expect(distances.first()).toHaveAccessibleName("471 km");
-      await expect(distances.nth(1)).toHaveAccessibleName("123.4 km");
+      // Review quantities are rounded to whole kilometres (VTC-173).
+      await expect(distances.nth(1)).toHaveAccessibleName("123 km");
       const detailResponse = await reviewer.request.get(
         `/api/v1/trips/${mixed.tripId}/review?view=stage3`,
       );

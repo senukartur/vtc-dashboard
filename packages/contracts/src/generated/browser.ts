@@ -5739,11 +5739,21 @@ export interface components {
             qualificationCheck: components["schemas"]["QualificationCheck"];
             trip: components["schemas"]["TripPrivate"];
         };
-        /** @description ordinary: accept without confirmOverLimits. over_limits: only qualification limits failed, the group has no telemetry source and no event exception; accept requires confirmOverLimits true. unavailable: accept returns 409; blockedReasonCodes explain why. Rejection is not limited by this mode, and self-review is reported separately by canDecide. */
+        /** @description ordinary: accept without confirmOverLimits. over_limits: only qualification limits failed, the group has no telemetry source and no event exception; accept requires confirmOverLimits true. unavailable: accept returns 409; blockedReasonCodes explain why. Rejection is not limited by this mode, and self-review is reported separately by canDecide. confirmation is present when a direct accept of the delivered telemetry fact would confirm facts the source did not verify; mode and blockedReasonCodes already describe the trip with that confirmation applied. */
         ReviewAcceptance: {
             blockedReasonCodes: string[];
+            confirmation?: components["schemas"]["ReviewAcceptanceConfirmation"];
             /** @enum {string} */
             mode: "ordinary" | "over_limits" | "unavailable";
+        };
+        /** @description What a direct accept confirms on a delivered telemetry trip the source did not fully verify (VTC-173). reasonCodes are the source gaps the confirmation clears (recording_not_supported, whole_trip_distance_unknown, actual_distance_unknown, actual_start_unknown, actual_completion_unknown). creditedDistanceM is the distance measured by telemetry that the accept credits, in metres. actualStartAt and actualCompletedAt are the recorded times the accept confirms or keeps. The accept is recorded as a reviewer confirmation with decision reason code accepted_measured_distance. */
+        ReviewAcceptanceConfirmation: {
+            /** Format: date-time */
+            actualCompletedAt: string;
+            /** Format: date-time */
+            actualStartAt: string;
+            creditedDistanceM: string;
+            reasonCodes: string[];
         };
         RolesInput: {
             reason: string;

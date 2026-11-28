@@ -225,13 +225,21 @@ const rules = (
     mass?: [Result, string | null, string | null];
     trailers?: [Result, string[], string[]];
     adr?: Result;
+    /** The checked distance as the server returns it; null when unknown. */
+    distanceM?: string | null;
   } = {},
 ): Rule[] => {
   const [massResult, observedKg, maxKg] = values.mass ?? ["pass", null, null],
     [trailerResult, allowed, observed] = values.trailers ?? ["pass", [], []];
   return [
     { rule: "cargo_mass", result: massResult, minKg: null, maxKg, observedKg },
-    { rule: "distance", result: "pass", minM: null, maxM: null, observedM: null },
+    {
+      rule: "distance",
+      result: "pass",
+      minM: null,
+      maxM: null,
+      observedM: values.distanceM ?? null,
+    },
     {
       rule: "trailer_types",
       result: trailerResult,
@@ -460,8 +468,50 @@ function build(key: ReviewTrip, locale: "en" | "ru"): ReviewState {
   return { version: 1, review, summary: queued };
 }
 
+/** What a direct accept of the partial telemetry recording confirms (VTC-173). */
+export const partialConfirmation: S["ReviewAcceptanceConfirmation"] = {
+  reasonCodes: ["recording_not_supported", "whole_trip_distance_unknown"],
+  creditedDistanceM: "362577.1484375",
+  actualStartAt: "2026-10-28T13:05:00.000Z",
+  actualCompletedAt: "2026-10-28T15:47:00.000Z",
+};
+/**
+ * The telemetry trip as a delivered partial recording with complete distance accounting: raw
+ * float-derived quantities, the gaps as an accept confirmation and every other fact known.
+ */
+function partialRecording(state: ReviewState, locale: "en" | "ru") {
+  const facts = state.review.trip.effectiveFacts;
+  if (!facts || !state.summary.review) throw new Error("SYNTHETIC_TELEMETRY_REQUIRED");
+  const gaps = partialConfirmation.reasonCodes;
+  state.review.trip.effectiveFacts = {
+    ...facts,
+    actualDistanceM: partialConfirmation.creditedDistanceM,
+    plannedDistanceM: "380412.25",
+    cargoMassKg: "16750.400390625",
+    wholeTripDistanceSupported: false,
+  };
+  state.review.trip.reviewReasonCodes = [...gaps];
+  state.summary.review.reasonCodes = [...gaps];
+  // As the server checks the projected fact: the measured distance and mass, raw decimals kept.
+  state.review.qualificationCheck = checked(
+    "pass",
+    null,
+    rules(locale, {
+      mass: ["pass", "16750.400390625", null],
+      distanceM: partialConfirmation.creditedDistanceM,
+    }),
+  );
+  state.review.acceptance = {
+    mode: "ordinary",
+    blockedReasonCodes: [],
+    confirmation: partialConfirmation,
+  };
+}
+
 export type ReviewMockOptions = {
   locale?: "en" | "ru";
+  /** The telemetry trip is a partial recording a direct accept confirms (VTC-173). */
+  partialRecording?: boolean;
   staged?: boolean;
   defensiveOwn?: boolean;
   duplicateDetailChanged?: "version" | "alias" | "own-telemetry";
@@ -557,6 +607,7 @@ export async function mockReview(page: Page, options: ReviewMockOptions = {}): P
     ReviewTrip,
     ReviewState
   >;
+  if (options.partialRecording) partialRecording(states.telemetry, locale);
   let awaiting = options.awaiting,
     expired = false;
   const duplicateList = example("listReconciliationCandidates:stage-3-waiting")

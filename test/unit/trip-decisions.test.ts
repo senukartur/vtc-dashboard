@@ -4,9 +4,11 @@ import type { AdrClass } from "../../apps/api/src/modules/sources/contracts/evid
 import {
   acceptance,
   classify,
+  confirmedEvidence,
   evaluationSnapshot,
   type Historical,
   qualificationSnapshot,
+  reviewerConfirmation,
 } from "../../apps/api/src/modules/trip-decisions/evaluation.ts";
 import {
   createSyntheticManualEvidence,
@@ -372,5 +374,201 @@ describe("over-limit acceptance and the qualification snapshot", () => {
       },
     });
     expect(classify(telemetry, hard, null).decision).toBe("accepted");
+  });
+});
+describe("reviewer confirmation of a partial telemetry recording (VTC-173)", () => {
+  type Overrides = Parameters<typeof createSyntheticTripEvidence>[0];
+  const NOW = "2026-11-28T12:00:00.000Z";
+  const telemetry = { hasTelemetrySource: true, eventInvalid: false, eventReviewRequired: false };
+  const partial = (overrides: Overrides = {}) =>
+    createSyntheticTripEvidence({
+      recording: "partial",
+      wholeTripDistanceSupported: false,
+      actualDistanceM: unknownFact("whole_trip_distance_unknown"),
+      measuredSegmentM: knownFact("123400", "snapshot.observedDistance"),
+      reasonCodes: ["whole_trip_distance_unknown"],
+      ...overrides,
+    });
+  const confirmed = (e: ReturnType<typeof partial>) => {
+    const confirmation = reviewerConfirmation(e, NOW);
+    if (!confirmation) throw new Error("expected a confirmation");
+    return confirmedEvidence(e, confirmation);
+  };
+  const recordingGaps = [
+    "actual_distance_unknown",
+    "recording_not_supported",
+    "whole_trip_distance_unknown",
+  ];
+
+  test("a partial recording with verified times confirms the measured distance", () => {
+    const e = partial();
+    expect(reviewerConfirmation(e, NOW)).toEqual({
+      changes: { actualDistanceM: "123400" },
+      reasonCodes: recordingGaps,
+    });
+    expect(acceptance(e, history, null, telemetry)).toEqual({
+      mode: "unavailable",
+      exceeded: [],
+      blockedReasonCodes: recordingGaps,
+    });
+    const projected = confirmed(e);
+    expect(projected.actualDistanceM).toMatchObject({
+      status: "known",
+      value: "123400",
+      sourceField: "resolution/preview/actualDistanceM",
+    });
+    expect(projected.wholeTripDistanceSupported).toBe(true);
+    expect(projected.start).toEqual(e.start);
+    expect(projected.end).toEqual(e.end);
+    expect(acceptance(projected, history, null, telemetry)).toEqual({
+      mode: "ordinary",
+      exceeded: [],
+      blockedReasonCodes: [],
+    });
+    expect(classify(projected, history, null, [], true)).toEqual({
+      decision: "accepted",
+      reasons: ["supported_rules_passed"],
+    });
+    // The projection never changes the source evidence itself.
+    expect(e.actualDistanceM.status).toBe("unknown");
+    expect(e.wholeTripDistanceSupported).toBe(false);
+  });
+
+  test("complete v1.2 distance accounting beside a partial recording credits the measured distance", () => {
+    const e = partial({ actualDistanceM: knownFact("123400", "snapshot.observedDistance") });
+    expect(reviewerConfirmation(e, NOW)).toEqual({
+      changes: { actualDistanceM: "123400" },
+      reasonCodes: ["recording_not_supported", "whole_trip_distance_unknown"],
+    });
+    expect(acceptance(confirmed(e), history, null, telemetry).mode).toBe("ordinary");
+  });
+
+  test("nothing to confirm on a fully verified recording", () => {
+    expect(reviewerConfirmation(createSyntheticTripEvidence(), NOW)).toBeNull();
+  });
+
+  test.each<[string, Overrides]>([
+    ["measured distance unknown", { measuredSegmentM: unknownFact<string>("not-observed") }],
+    ["measured distance zero", { measuredSegmentM: knownFact("0") }],
+    [
+      "receipt-time start",
+      { start: { utc: "2026-10-21T10:00:00.000Z", basis: "receipt", verifiedActual: false } },
+    ],
+    ["unknown start", { start: { utc: null, basis: "unknown", verifiedActual: false } }],
+    [
+      "completion without a time",
+      { end: { utc: null, basis: "last-known", verifiedActual: false } },
+    ],
+    [
+      "clock anomaly",
+      {
+        start: { utc: "2026-10-21T10:00:00.000Z", basis: "event", verifiedActual: false },
+        end: { utc: "2026-10-21T14:30:00.000Z", basis: "event", verifiedActual: false },
+        provenance: { quality: { clockAnomaly: true } },
+      },
+    ],
+    [
+      "start after completion",
+      {
+        start: { utc: "2026-10-21T15:00:00.000Z", basis: "checkpoint", verifiedActual: false },
+        end: { utc: "2026-10-21T14:30:00.000Z", basis: "last-known", verifiedActual: false },
+      },
+    ],
+    [
+      "completion in the future",
+      { end: { utc: "2026-11-29T10:00:00.000Z", basis: "last-known", verifiedActual: false } },
+    ],
+    ["cancelled outcome", { outcome: "cancelled" }],
+    ["unknown outcome", { outcome: "none" }],
+    ["open trip", { outcome: "open" }],
+    [
+      "approved author distance",
+      {
+        actualDistanceM: knownFact("130000", "resolution/fictional-revision/actualDistanceM"),
+        wholeTripDistanceSupported: true,
+        start: { utc: "2026-10-21T10:00:00.000Z", basis: "checkpoint", verifiedActual: false },
+      },
+    ],
+  ])("no confirmation: %s", (_name, overrides) => {
+    expect(reviewerConfirmation(partial(overrides), NOW)).toBeNull();
+  });
+
+  test("no confirmation for a manual report", () => {
+    expect(reviewerConfirmation(createSyntheticManualEvidence(), NOW)).toBeNull();
+  });
+
+  test("an unverified checkpoint start is confirmed as a staff-resolution time", () => {
+    const e = partial({
+      start: { utc: "2026-10-21T10:05:00.000Z", basis: "checkpoint", verifiedActual: false },
+    });
+    expect(reviewerConfirmation(e, NOW)).toEqual({
+      changes: { actualDistanceM: "123400", actualStartAt: "2026-10-21T10:05:00.000Z" },
+      reasonCodes: [...recordingGaps, "actual_start_unknown"].sort(),
+    });
+    const projected = confirmed(e);
+    expect(projected.start).toEqual({
+      utc: "2026-10-21T10:05:00.000Z",
+      basis: "staff-resolution",
+      verifiedActual: true,
+    });
+    expect(projected.end).toEqual(e.end);
+    expect(evaluationSnapshot(projected, history, null, NOW)).toMatchObject({
+      attributionBasis: "staff_resolution",
+      reportingAt: "2026-10-21T14:30:00.000Z",
+    });
+    expect(acceptance(projected, history, null, telemetry).mode).toBe("ordinary");
+  });
+
+  test("automatic and human classification of the source fact are unchanged", () => {
+    const e = partial({
+      end: { utc: "2026-10-21T14:30:00.000Z", basis: "last-known", verifiedActual: false },
+    });
+    const reasons = [...recordingGaps, "actual_completion_unknown"].sort();
+    expect(classify(e, history, null)).toEqual({ decision: "pending_review", reasons });
+    expect(classify(e, history, null, [], true)).toEqual({ decision: "pending_review", reasons });
+  });
+
+  test("the qualification check uses the measured distance as the trip distance", () => {
+    const projected = confirmed(partial());
+    const passing = qualificationSnapshot(projected, level({ distanceMaxM: "200000" }), null);
+    expect(passing.rules.find((rule) => rule.rule === "distance")).toMatchObject({
+      result: "pass",
+      observedM: "123400",
+    });
+    const short = level({ distanceMinM: "200000" });
+    expect(
+      qualificationSnapshot(projected, short, null).rules.find((rule) => rule.rule === "distance"),
+    ).toMatchObject({ result: "fail", observedM: "123400" });
+    expect(acceptance(projected, short, null, telemetry)).toEqual({
+      mode: "unavailable",
+      exceeded: ["qualification_distance"],
+      blockedReasonCodes: ["telemetry_source_present"],
+    });
+  });
+
+  test.each<[string, Overrides, Historical, string[]]>([
+    ["origin", { origin: unknownFact() }, history, ["origin_unknown"]],
+    ["destination", { destination: unknownFact() }, history, ["destination_unknown"]],
+    ["cargo", { cargo: unknownFact() }, history, ["cargo_unknown"]],
+    [
+      "cargo mass",
+      { cargoMassKg: unknownFact() },
+      history,
+      ["cargoMassKg_unknown", "qualification_unknown"],
+    ],
+    ["trailer", { trailers: { complete: false, items: [] } }, history, ["trailer_context_unknown"]],
+    ["hard mode", {}, level({ hardModeRequired: true }), ["qualification_unknown"]],
+    [
+      "ADR",
+      { adrCategory: unknownFact<AdrClass>("cargo_adr_unknown") },
+      level({ adr: { mode: "forbidden", classes: [] } }),
+      ["qualification_unknown"],
+    ],
+  ])("an unknown %s still blocks the confirmed acceptance", (_name, overrides, h, codes) => {
+    const e = partial(overrides);
+    expect(reviewerConfirmation(e, NOW)?.reasonCodes).toEqual(recordingGaps);
+    const result = acceptance(confirmed(e), h, null, telemetry);
+    expect(result.mode).toBe("unavailable");
+    expect(result.blockedReasonCodes).toEqual(codes);
   });
 });

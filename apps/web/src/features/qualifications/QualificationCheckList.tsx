@@ -1,8 +1,9 @@
 import type { TFunction } from "i18next";
 import { Check, CircleHelp, Flame, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { formatQuantity, type Locale } from "../../shared/formatting.js";
+import type { Locale } from "../../shared/formatting.js";
 import { damageCapText, damagePercentText, rangeText, useLocale } from "./limits.js";
+import { observedQuantity } from "./model.js";
 import type { DTO } from "./transport.js";
 import "./qualifications.css";
 
@@ -19,14 +20,19 @@ const labels = {
   hard_mode: "hardMode",
 } as const;
 
-/** The label, observed value and configured limit of one checked rule; unknown is never zero. */
+/**
+ * The label, observed value and configured limit of one checked rule; unknown is never zero.
+ * Observed distance and mass are rounded (no raw telemetry decimals) unless rounding would blur
+ * them against an exact limit.
+ */
 export function ruleTexts(t: T, rule: Rule, locale: Locale) {
   const unknown = t("observedUnknown");
   switch (rule.rule) {
     case "cargo_mass":
       return {
         label: t(labels.cargo_mass),
-        observed: rule.observedKg === null ? unknown : formatQuantity(rule.observedKg, "t", locale),
+        observed:
+          observedQuantity(rule.observedKg, "t", locale, [rule.minKg, rule.maxKg]) ?? unknown,
         limit: rangeText(t, rule.minKg, rule.maxKg, "t", locale),
       };
     case "cargo_damage": {
@@ -43,7 +49,7 @@ export function ruleTexts(t: T, rule: Rule, locale: Locale) {
     case "distance":
       return {
         label: t(labels.distance),
-        observed: rule.observedM === null ? unknown : formatQuantity(rule.observedM, "km", locale),
+        observed: observedQuantity(rule.observedM, "km", locale, [rule.minM, rule.maxM]) ?? unknown,
         limit: rangeText(t, rule.minM, rule.maxM, "km", locale),
       };
     case "trailer_types":

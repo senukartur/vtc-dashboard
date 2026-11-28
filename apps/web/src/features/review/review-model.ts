@@ -1,4 +1,6 @@
+import { formatQuantity, type Locale } from "../../shared/formatting.js";
 import { type DTO, revisionFields, type TripSource, tripSources } from "../trips/transport.js";
+import { formatRounded } from "../trips/trip-page-model.js";
 
 /** Pure view model of the dispatch review queue and decision panel (VTC-059). */
 export type QueueTab = "awaiting" | "decided";
@@ -355,6 +357,35 @@ export function decisionState({
     blocker,
     canReturn,
   };
+}
+
+/**
+ * A distance or mass rounded for review display ("363 km", "16,8 т"); unknown stays unavailable
+ * and never reads as zero. Exact values remain in the revision history.
+ */
+export function reviewQuantity(value: string | null | undefined, unit: "km" | "t", locale: Locale) {
+  return formatRounded(value ?? null, unit, locale) ?? formatQuantity(null, unit, locale);
+}
+
+/**
+ * What a direct accept confirms on a telemetry trip the source did not fully verify (VTC-173):
+ * shown as warnings with the distance to be credited. A proposal decision confirms nothing.
+ */
+export function acceptConfirmation(
+  review: ReviewData,
+  proposal: ProposalMode | null = null,
+): DTO["ReviewAcceptanceConfirmation"] | null {
+  return proposal ? null : (review.acceptance.confirmation ?? null);
+}
+
+/**
+ * The credited-distance line of a direct accept confirmation: a firm promise when the trip can be
+ * accepted, a conditional one while other blockers make acceptance unavailable.
+ */
+export function confirmationDistanceKey(review: ReviewData) {
+  return review.acceptance.mode === "unavailable"
+    ? ("confirmationDistanceBlocked" as const)
+    : ("confirmationDistance" as const);
 }
 
 /** Exact DecisionInput; the over-limit flag is added only to a confirmed over-limit accept. */

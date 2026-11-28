@@ -9,6 +9,7 @@ import {
   failureText,
   hasConditions,
   meetsConditions,
+  observedQuantity,
   percent,
   promotionPreview,
   pushedTop,
@@ -187,4 +188,39 @@ describe("qualification translations", () => {
       expect(names(counterpart), key).toEqual(names((en as Record<string, string>)[key] ?? ""));
     }
   });
+});
+
+test("checked trip values are rounded, unknown stays unknown rather than zero (VTC-173)", () => {
+  expect(observedQuantity("362577.1484375", "km", "en")).toBe("363 km");
+  expect(observedQuantity("362577.1484375", "km", "ru")).toBe("363 км");
+  expect(observedQuantity("16750.400390625", "t", "en")).toBe("16.8 t");
+  expect(observedQuantity("16750.400390625", "t", "ru")).toBe("16,8 т");
+  expect(observedQuantity("34000", "t", "en")).toBe("34 t");
+  expect(observedQuantity("0", "km", "en")).toBe("0 km");
+  expect(observedQuantity("400", "km", "en")).toBe("< 1 km");
+  expect(observedQuantity(null, "km", "en")).toBeNull();
+  expect(observedQuantity(null, "t", "ru")).toBeNull();
+});
+
+test("a rounded trip value never blurs a fail or pass against an exact limit (VTC-173)", () => {
+  const cases: [string, "km" | "t", (string | null)[], string, string][] = [
+    // Just over a maximum (fail) and just under it (pass): both would read "20 t".
+    ["20040", "t", [null, "20000"], "20.04 t", "20,04 т"],
+    ["19960", "t", [null, "20000"], "19.96 t", "19,96 т"],
+    // Just under a minimum (fail) would read "100 km" beside "from 100 km".
+    ["99600", "km", ["100000", null], "99.6 km", "99,6 км"],
+    // Far from the bounds, or exactly on one, the rounded value is shown.
+    ["16750.400390625", "t", [null, "20000"], "16.8 t", "16,8 т"],
+    ["362577.1484375", "km", ["100000", "500000"], "363 km", "363 км"],
+    ["20000", "t", [null, "20000"], "20 t", "20 т"],
+    // "< 1 km" would hide a minimum of 0.5 km; a zero minimum stays clear.
+    ["400", "km", ["500", null], "0.4 km", "0,4 км"],
+    ["400", "km", ["0", null], "< 1 km", "< 1 км"],
+  ];
+  for (const [value, unit, bounds, en, ru] of cases) {
+    expect(observedQuantity(value, unit, "en", bounds), value).toBe(en);
+    expect(observedQuantity(value, unit, "ru", bounds), value).toBe(ru);
+  }
+  expect(observedQuantity(null, "t", "en", [null, "20000"])).toBeNull();
+  expect(observedQuantity(null, "km", "ru", ["100000", null])).toBeNull();
 });

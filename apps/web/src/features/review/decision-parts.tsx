@@ -30,7 +30,9 @@ import { DecisionBadge } from "../trips/TripTable.js";
 import { type DTO, TripFailure } from "../trips/transport.js";
 import { stagedDecisionInput } from "./dispatch-model.js";
 import {
+  acceptConfirmation,
   type Choice,
+  confirmationDistanceKey,
   type DiffRow,
   decisionBody,
   decisionChoices,
@@ -41,6 +43,7 @@ import {
   previousRevision,
   proposalBody,
   type ReviewData,
+  reviewQuantity,
 } from "./review-model.js";
 
 type Locale = "ru" | "en";
@@ -186,7 +189,7 @@ export function TripFacts({
     ["origin", pin(facts.origin, "city")],
     ["destination", pin(facts.destination, "city")],
     ["cargo", pin(facts.cargo, "cargo")],
-    ["cargoMassDisplay", formatQuantity(facts.cargoMassKg, "t", locale)],
+    ["cargoMassDisplay", reviewQuantity(facts.cargoMassKg, "t", locale)],
     [
       "trailersList",
       facts.trailers.length
@@ -200,8 +203,8 @@ export function TripFacts({
           ))
         : t("unknown"),
     ],
-    ["actualDistanceDisplay", formatQuantity(facts.actualDistanceM, "km", locale)],
-    ["plannedDistanceM", formatQuantity(facts.plannedDistanceM, "km", locale)],
+    ["actualDistanceDisplay", reviewQuantity(facts.actualDistanceM, "km", locale)],
+    ["plannedDistanceM", reviewQuantity(facts.plannedDistanceM, "km", locale)],
     ["actualStartAt", formatUtc(facts.actualStartAt, locale, timezone)],
     ["actualCompletedAt", formatUtc(facts.actualCompletedAt, locale, timezone)],
   ];
@@ -542,6 +545,61 @@ function LimitList({ id, rules }: { id?: string; rules: DTO["QualificationRuleCh
 }
 
 /**
+ * Warnings of a direct accept that confirms facts the telemetry did not verify (VTC-173): which
+ * source gaps it clears, the measured distance to be credited and the recorded times it keeps.
+ */
+function AcceptConfirmation({
+  confirmation,
+  distanceKey,
+}: {
+  confirmation: DTO["ReviewAcceptanceConfirmation"];
+  distanceKey: ReturnType<typeof confirmationDistanceKey>;
+}) {
+  const { t } = useTranslation("trips"),
+    locale = useLocale(),
+    session = useSession(),
+    timezone = accountTimeZone(session.self?.preferences.displayTimezone);
+  return (
+    <div className="review-note review-confirmation" role="note" data-note="accept-confirmation">
+      <p className="review-over-title">
+        <TriangleAlert size={14} strokeWidth={1.8} aria-hidden="true" />
+        {t("confirmationTitle")}
+      </p>
+      <ul>
+        {confirmation.reasonCodes.map((code) => (
+          <li key={code}>
+            <CodeLabel code={code} />
+          </li>
+        ))}
+      </ul>
+      <p data-credited>
+        {t(distanceKey, {
+          distance: reviewQuantity(confirmation.creditedDistanceM, "km", locale),
+        })}
+      </p>
+      <dl className="review-facts">
+        <div>
+          <dt>{t("actualStartAt")}</dt>
+          <dd>
+            <time dateTime={confirmation.actualStartAt}>
+              {formatUtc(confirmation.actualStartAt, locale, timezone)}
+            </time>
+          </dd>
+        </div>
+        <div>
+          <dt>{t("actualCompletedAt")}</dt>
+          <dd>
+            <time dateTime={confirmation.actualCompletedAt}>
+              {formatUtc(confirmation.actualCompletedAt, locale, timezone)}
+            </time>
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+/**
  * Accept, return for fixes or reject the visible revision. The form mirrors the server's review
  * read: own reports get a note and no controls, unavailable acceptance is explained, an over-limit
  * acceptance needs an explicit confirmation that resets whenever the review version changes, and a
@@ -598,6 +656,7 @@ export function DecisionForm({
         : (review.correctionReview?.proposalAcceptance ?? review.acceptance).mode
       : review.acceptance.mode,
     unavailable = acceptMode === "unavailable",
+    confirms = acceptConfirmation(review, proposal),
     decided = ["accepted", "rejected"].includes(review.trip.summary.decision);
   // A closing confirmation returns focus to its trigger, which may be disabled by then (for
   // example after a conflict reset the checkbox). Only if focus fell back to the document, move
@@ -690,6 +749,9 @@ export function DecisionForm({
         <p className="review-note" role="note" data-note="author-can-fix">
           {t("authorCanFix")}
         </p>
+      )}
+      {confirms && (
+        <AcceptConfirmation confirmation={confirms} distanceKey={confirmationDistanceKey(review)} />
       )}
       <fieldset className="review-choice" aria-labelledby={headingId} data-choices={choices.length}>
         {choices.map((value) => {
