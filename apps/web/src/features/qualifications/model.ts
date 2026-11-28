@@ -1,8 +1,8 @@
 // Pure presentation helpers. The server applies every limit and promotes drivers; these only
 // format its data, convert form units and preview a draft.
 import type { TFunction } from "i18next";
-import { decimalShift, type Locale } from "../../shared/formatting.js";
-import { formatRounded } from "../trips/trip-page-model.js";
+import { decimalShift, formatQuantity, type Locale } from "../../shared/formatting.js";
+import { formatRoundedQuantity, roundedQuantity } from "../trips/trip-page-model.js";
 import { type Conditions, type DTO, type Limits, QualificationFailure } from "./transport.js";
 
 const DECIMAL = /^(0|[1-9]\d*)(\.\d+)?$/;
@@ -168,8 +168,28 @@ export function failureText(
 }
 /**
  * A trip value checked against a level, rounded like the trip page ("363 km", "16,8 т",
- * "< 1 km"); null when unknown so the caller shows "unknown", never zero. Limits stay exact.
+ * "< 1 km"); null when unknown so the caller shows "unknown", never zero. Limits stay exact, so
+ * a rounded value that would meet or cross one of the rule's `bounds` (base units) differently
+ * than the exact value, such as 20 040 kg shown as "20 t" beside "up to 20 t", stays exact.
  */
-export function observedQuantity(value: string | null, unit: "km" | "t", locale: Locale) {
-  return formatRounded(value, unit, locale);
+export function observedQuantity(
+  value: string | null,
+  unit: "km" | "t",
+  locale: Locale,
+  bounds: (string | null)[] = [],
+) {
+  const rounded = roundedQuantity(value, unit);
+  if (value === null || !rounded) return null;
+  const exact = decimalShift(value, 3);
+  const misleading = bounds.some((bound) => {
+    if (bound === null) return false;
+    const limit = decimalShift(bound, 3);
+    // "< 1 km" or "< 0,1 т" hides where the value lies against a bound up to that step.
+    if (rounded.lessThan)
+      return compareDecimal(limit, "0") > 0 && compareDecimal(limit, rounded.value) <= 0;
+    return compareDecimal(rounded.value, limit) !== compareDecimal(exact, limit);
+  });
+  return misleading
+    ? formatQuantity(value, unit, locale)
+    : formatRoundedQuantity(rounded, unit, locale);
 }
