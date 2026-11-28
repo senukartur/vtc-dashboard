@@ -312,8 +312,10 @@ for (const locale of ["en", "ru"] as const)
           .getByRole("row", { name: new RegExp(name) })
           .getByRole("cell")
           .nth(1);
-      await expect(cell(words.distance)).toHaveText(words.km);
-      await expect(cell(words.mass)).toHaveText(words.t);
+      // Each cell carries its column's card label, so the value is matched as the cell's ending.
+      const ending = (value: string) => new RegExp(`${value.replaceAll(".", "\\.")}$`);
+      await expect(cell(words.distance)).toHaveText(ending(words.km));
+      await expect(cell(words.mass)).toHaveText(ending(words.t));
       const facts = panel(page).locator(".review-facts").filter({ hasText: words.plannedKm });
       await expect(facts).toHaveCount(1);
       await expect(facts).toContainText(words.km);
