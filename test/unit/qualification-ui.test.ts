@@ -9,6 +9,7 @@ import {
   failureText,
   hasConditions,
   meetsConditions,
+  observedQuantity,
   percent,
   promotionPreview,
   pushedTop,
@@ -187,4 +188,16 @@ describe("qualification translations", () => {
       expect(names(counterpart), key).toEqual(names((en as Record<string, string>)[key] ?? ""));
     }
   });
+});
+
+test("checked trip values are rounded, unknown stays unknown rather than zero (VTC-173)", () => {
+  expect(observedQuantity("362577.1484375", "km", "en")).toBe("363 km");
+  expect(observedQuantity("362577.1484375", "km", "ru")).toBe("363 км");
+  expect(observedQuantity("16750.400390625", "t", "en")).toBe("16.8 t");
+  expect(observedQuantity("16750.400390625", "t", "ru")).toBe("16,8 т");
+  expect(observedQuantity("34000", "t", "en")).toBe("34 t");
+  expect(observedQuantity("0", "km", "en")).toBe("0 km");
+  expect(observedQuantity("400", "km", "en")).toBe("< 1 km");
+  expect(observedQuantity(null, "km", "en")).toBeNull();
+  expect(observedQuantity(null, "t", "ru")).toBeNull();
 });

@@ -225,13 +225,21 @@ const rules = (
     mass?: [Result, string | null, string | null];
     trailers?: [Result, string[], string[]];
     adr?: Result;
+    /** The checked distance as the server returns it; null when unknown. */
+    distanceM?: string | null;
   } = {},
 ): Rule[] => {
   const [massResult, observedKg, maxKg] = values.mass ?? ["pass", null, null],
     [trailerResult, allowed, observed] = values.trailers ?? ["pass", [], []];
   return [
     { rule: "cargo_mass", result: massResult, minKg: null, maxKg, observedKg },
-    { rule: "distance", result: "pass", minM: null, maxM: null, observedM: null },
+    {
+      rule: "distance",
+      result: "pass",
+      minM: null,
+      maxM: null,
+      observedM: values.distanceM ?? null,
+    },
     {
       rule: "trailer_types",
       result: trailerResult,
@@ -484,7 +492,15 @@ function partialRecording(state: ReviewState, locale: "en" | "ru") {
   };
   state.review.trip.reviewReasonCodes = [...gaps];
   state.summary.review.reasonCodes = [...gaps];
-  state.review.qualificationCheck = checked("pass", null, rules(locale));
+  // As the server checks the projected fact: the measured distance and mass, raw decimals kept.
+  state.review.qualificationCheck = checked(
+    "pass",
+    null,
+    rules(locale, {
+      mass: ["pass", "16750.400390625", null],
+      distanceM: partialConfirmation.creditedDistanceM,
+    }),
+  );
   state.review.acceptance = {
     mode: "ordinary",
     blockedReasonCodes: [],

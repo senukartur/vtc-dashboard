@@ -273,6 +273,7 @@ for (const locale of ["en", "ru"] as const)
               km: "363 km",
               t: "16.8 t",
               plannedKm: "380 km",
+              trip: "Trip:",
               accept: "Accept trip",
               confirm: "Confirm",
             }
@@ -285,6 +286,7 @@ for (const locale of ["en", "ru"] as const)
               km: "363 км",
               t: "16,8 т",
               plannedKm: "380 км",
+              trip: "Рейс:",
               accept: "Принять рейс",
               confirm: "Подтвердить",
             };
@@ -320,6 +322,10 @@ for (const locale of ["en", "ru"] as const)
       await expect(facts).toHaveCount(1);
       await expect(facts).toContainText(words.km);
       await expect(facts).toContainText(words.t);
+      // The qualification check of the projected fact shows the same rounded trip values.
+      const check = panel(page).locator(".qualification-check");
+      await expect(check).toContainText(`${words.trip} ${words.km}`);
+      await expect(check).toContainText(`${words.trip} ${words.t}`);
       for (const raw of [
         "362.5771484375",
         "362,5771484375",

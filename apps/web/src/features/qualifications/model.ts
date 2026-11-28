@@ -1,7 +1,8 @@
 // Pure presentation helpers. The server applies every limit and promotes drivers; these only
 // format its data, convert form units and preview a draft.
 import type { TFunction } from "i18next";
-import { decimalShift } from "../../shared/formatting.js";
+import { decimalShift, type Locale } from "../../shared/formatting.js";
+import { formatRounded } from "../trips/trip-page-model.js";
 import { type Conditions, type DTO, type Limits, QualificationFailure } from "./transport.js";
 
 const DECIMAL = /^(0|[1-9]\d*)(\.\d+)?$/;
@@ -164,4 +165,11 @@ export function failureText(
     default:
       return t("errorUncertain");
   }
+}
+/**
+ * A trip value checked against a level, rounded like the trip page ("363 km", "16,8 т",
+ * "< 1 km"); null when unknown so the caller shows "unknown", never zero. Limits stay exact.
+ */
+export function observedQuantity(value: string | null, unit: "km" | "t", locale: Locale) {
+  return formatRounded(value, unit, locale);
 }
