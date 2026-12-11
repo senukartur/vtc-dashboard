@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSession } from "../../app/Session.js";
+import { distanceUnit } from "../../shared/formatting.js";
 import { DataTable, type DataTableColumn } from "../../shared/ui/DataTable.js";
 import {
   Dialog,
@@ -140,7 +141,11 @@ function Ladder({ game }: { game: Game }) {
         </span>
       ),
     },
-    { id: "limits", header: t("colLimits"), cell: (level) => <LimitChips limits={level.limits} /> },
+    {
+      id: "limits",
+      header: t("colLimits"),
+      cell: (level) => <LimitChips limits={level.limits} game={game} />,
+    },
     {
       id: "next",
       header: t("colNext"),
@@ -149,7 +154,9 @@ function Ladder({ game }: { game: Game }) {
           <span className="qualification-next">
             <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" focusable="false" />{" "}
             <strong>{level.nextLevel.name}</strong>
-            <span className="qualification-muted">{needText(t, level.conditions, locale)}</span>
+            <span className="qualification-muted">
+              {needText(t, level.conditions, locale, distanceUnit(game))}
+            </span>
           </span>
         ) : (
           <span className="qualification-muted">{t("top")}</span>
@@ -286,7 +293,9 @@ export function MineCard({ mine, game }: { mine: Mine; game: Game }) {
         <p>{t("noLevel", { game: game.toUpperCase() })}</p>
       </Card>
     );
-  const rows = mine.nextLevel ? progressRows(t, mine.progress, mine.conditions, locale) : [];
+  const rows = mine.nextLevel
+    ? progressRows(t, mine.progress, mine.conditions, locale, distanceUnit(game))
+    : [];
   return (
     <Card aria-labelledby={headingId} className="stack qualification-mine">
       <div className="qualification-mine-head">

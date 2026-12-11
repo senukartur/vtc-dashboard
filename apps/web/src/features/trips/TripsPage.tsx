@@ -14,7 +14,7 @@ import { Button } from "../../shared/ui/primitives.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../shared/ui/tabs.js";
 import { DraftList, useManualDrafts } from "../manual-reports/Drafts.js";
 import { failureKey } from "./components.js";
-import { tripListFilters, tripPeriodBounds } from "./list-model.js";
+import { lifetimeDistance, tripListFilters, tripPeriodBounds } from "./list-model.js";
 import { useTripQuery } from "./queries.js";
 import { TripListFilters } from "./TripListFilters.js";
 import { TripTable } from "./TripTable.js";
@@ -174,7 +174,7 @@ export function TripsPage() {
               {lifetime
                 ? t("ownLifetime", {
                     trips: formatDecimal(String(lifetime.acceptedTrips), locale),
-                    distance: formatQuantity(lifetime.actualDistanceM, "km", locale),
+                    distance: lifetimeDistance(lifetime, locale),
                   })
                 : t("ownLifetimeUnavailable")}
             </p>

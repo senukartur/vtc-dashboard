@@ -177,6 +177,8 @@ describe("U5 public company stats", () => {
       en = statsView(stats, "en");
     expect(ru.tiles.map((tile) => tile.value)).toEqual(["12", "3", "412,5005 км", "ETS2 · ATS"]);
     expect(en.tiles.map((tile) => tile.value)).toEqual(["12", "3", "412.5005 km", "ETS2 · ATS"]);
+    expect(ru.tiles[2]?.detail?.replace(/\s/g, " ")).toBe("ETS2 400 км · ATS 7,767 миль");
+    expect(en.tiles[2]?.detail).toBe("ETS2 400 km · ATS 7.767 mi");
     expect(en.tiles.map((tile) => tile.label)).toEqual([
       "Active members",
       "Accepted trips",

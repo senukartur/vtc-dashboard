@@ -321,7 +321,7 @@ test(
       );
       await expect(firstRow.locator(".trips-bases")).toHaveText("Fictional Renat · Fictional BCP");
       await expect(firstRow.locator(".trips-col-revenue")).toContainText(
-        ru ? "9 007 199 254 740 993 EUR" : "9,007,199,254,740,993 EUR",
+        ru ? "9 007 199 254 740 993 €" : "€9,007,199,254,740,993",
       );
       await expect(firstRow.locator(".trips-distance")).toHaveText(ru ? "755 км" : "755 km");
       await expect(firstRow.locator(".trips-hard-mode")).toHaveText("HM");

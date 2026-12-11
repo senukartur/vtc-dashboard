@@ -2810,6 +2810,8 @@ export interface components {
                 /** Format: date */
                 date: string;
             }[];
+            /** @description Member analytics: ets2 then ats including zeros; only the filtered game when game is set. */
+            byGame?: components["schemas"]["AnalyticsStage4GameTotals"][];
             /** Format: date-time */
             computedAt: string;
             /** Format: date */
@@ -3735,6 +3737,8 @@ export interface components {
             currentMonth: {
                 acceptedTrips: number;
                 actualDistanceM: string;
+                /** @description Accepted trips and distance of the month per game, ets2 then ats including zeros. */
+                byGame?: components["schemas"]["AnalyticsStage4GameTotals"][];
                 /** Format: date */
                 fromDate: string;
                 games: ("ets2" | "ats")[];
@@ -4743,6 +4747,8 @@ export interface components {
         LifetimeTripTotals: {
             acceptedTrips: number;
             actualDistanceM: components["schemas"]["Decimal"];
+            /** @description The same totals per game: ets2 then ats including zeros; only the filtered game when a game filter is set. */
+            byGame?: components["schemas"]["AnalyticsStage4GameTotals"][];
         };
         ListAdminApplication: {
             items: components["schemas"]["Application"][];

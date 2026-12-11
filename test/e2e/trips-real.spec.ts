@@ -1583,7 +1583,14 @@ test(
         ]);
         expect(profileResponse.status()).toBe(200);
         const profile = ((await profileResponse.json()) as Schemas["EnvelopeMemberProfile"]).data;
-        expect(profile.lifetimeTotals).toEqual({ acceptedTrips: 1, actualDistanceM: "123400" });
+        expect(profile.lifetimeTotals).toEqual({
+          acceptedTrips: 1,
+          actualDistanceM: "123400",
+          byGame: [
+            { game: "ets2", acceptedTrips: 1, actualDistanceM: "123400" },
+            { game: "ats", acceptedTrips: 0, actualDistanceM: "0" },
+          ],
+        });
         expect(Object.fromEntries(recent.query)).toEqual({
           scope: "company",
           ownerId: fixture.userId,

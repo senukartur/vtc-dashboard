@@ -4,10 +4,14 @@ import { useTranslation } from "react-i18next";
 import { useSession } from "../../app/Session.js";
 import {
   accountTimeZone,
+  type DistanceUnit,
+  distanceUnit,
   formatDecimal,
   formatQuantity,
   formatUtc,
+  type Game,
   type Locale,
+  type QuantityUnit,
 } from "../../shared/formatting.js";
 import { LabelBadge } from "../../shared/ui/label-badge.js";
 import { Badge } from "../../shared/ui/primitives.js";
@@ -27,7 +31,7 @@ export function rangeText(
   t: T,
   min: string | null,
   max: string | null,
-  unit: "km" | "t",
+  unit: QuantityUnit,
   locale: Locale,
 ) {
   const format = (value: string) => formatQuantity(value, unit, locale);
@@ -58,11 +62,11 @@ export function trailersText(t: T, limits: Limits) {
     : t("trailersSelected");
 }
 /** The "→ next" need text of a level: distance and/or trips, or why there is no promotion. */
-export function needText(t: T, conditions: Conditions, locale: Locale) {
+export function needText(t: T, conditions: Conditions, locale: Locale, unit: DistanceUnit = "km") {
   const distance =
     conditions.requiredDistanceM === null
       ? null
-      : formatQuantity(conditions.requiredDistanceM, "km", locale);
+      : formatQuantity(conditions.requiredDistanceM, unit, locale);
   const trips =
     conditions.requiredTrips === null ? null : t("trips", { count: conditions.requiredTrips });
   if (distance && trips) return t("needBoth", { distance, trips });
@@ -80,6 +84,7 @@ export function historyDiffs(
   t: T,
   values: DTO["QualificationLevelHistoryEntry"]["values"],
   locale: Locale,
+  unit: DistanceUnit = "km",
 ) {
   type Side = DTO["QualificationLevelHistoryValues"];
   if (!values?.before || !values.after) return [];
@@ -94,7 +99,7 @@ export function historyDiffs(
       rangeText(t, side.limits.massMinKg, side.limits.massMaxKg, "t", locale),
     ),
     pair(t("distanceLabel"), (side) =>
-      rangeText(t, side.limits.distanceMinM, side.limits.distanceMaxM, "km", locale),
+      rangeText(t, side.limits.distanceMinM, side.limits.distanceMaxM, unit, locale),
     ),
     pair(t("damageLabel"), (side) => damageCapText(t, side.limits.cargoDamageMaxPercent, locale)),
     pair(t("trailersLabel"), (side) => trailersFull(t, side.limits)),
@@ -102,21 +107,22 @@ export function historyDiffs(
     pair(t("hardMode"), (side) =>
       t(side.limits.hardModeRequired ? "hardModeRequired" : "hardModeOptional"),
     ),
-    pair(t("diffConditions"), (side) => needText(t, side.conditions, locale)),
+    pair(t("diffConditions"), (side) => needText(t, side.conditions, locale, unit)),
   ]
     .filter(([, from, to]) => from !== to)
     .map(([label, from, to]) => ({ label, from, to }));
 }
 /** Compact chips of the set limits; a level without limits credits any trip. */
-export function LimitChips({ limits }: { limits: Limits }) {
+export function LimitChips({ limits, game }: { limits: Limits; game: Game }) {
   const { t } = useTranslation("qualifications"),
     locale = useLocale(),
+    unit = distanceUnit(game),
     set = setLimits(limits);
   const chips = [
     set.mass &&
       `${t("massLabel")} ${rangeText(t, limits.massMinKg, limits.massMaxKg, "t", locale)}`,
     set.distance &&
-      `${t("distanceLabel")} ${rangeText(t, limits.distanceMinM, limits.distanceMaxM, "km", locale)}`,
+      `${t("distanceLabel")} ${rangeText(t, limits.distanceMinM, limits.distanceMaxM, unit, locale)}`,
     set.cargoDamage &&
       `${t("damageLabel")} ${damageCapText(t, limits.cargoDamageMaxPercent, locale)}`,
     set.trailers && trailersText(t, limits),
@@ -141,7 +147,7 @@ export function LimitChips({ limits }: { limits: Limits }) {
   );
 }
 /** All limits with their configured values, as the detail and the editor summary show them. */
-export function LimitList({ limits }: { limits: Limits }) {
+export function LimitList({ limits, game }: { limits: Limits; game: Game }) {
   const { t } = useTranslation("qualifications"),
     locale = useLocale();
   return (
@@ -152,7 +158,9 @@ export function LimitList({ limits }: { limits: Limits }) {
       </div>
       <div>
         <dt>{t("distanceLabel")}</dt>
-        <dd>{rangeText(t, limits.distanceMinM, limits.distanceMaxM, "km", locale)}</dd>
+        <dd>
+          {rangeText(t, limits.distanceMinM, limits.distanceMaxM, distanceUnit(game), locale)}
+        </dd>
       </div>
       <div>
         <dt>{t("damageLabel")}</dt>
@@ -229,6 +237,7 @@ export function progressRows(
   progress: DTO["QualificationProgress"],
   conditions: Conditions | null,
   locale: Locale,
+  unit: DistanceUnit = "km",
 ) {
   return [
     ...(conditions?.requiredDistanceM !== null && conditions
@@ -238,7 +247,7 @@ export function progressRows(
             label: t("distanceOnLevel"),
             value: progress.distanceM,
             required: conditions.requiredDistanceM,
-            text: `${formatQuantity(progress.distanceM, "km", locale)} / ${formatQuantity(conditions.requiredDistanceM, "km", locale)}`,
+            text: `${formatQuantity(progress.distanceM, unit, locale)} / ${formatQuantity(conditions.requiredDistanceM, unit, locale)}`,
           },
         ]
       : []),

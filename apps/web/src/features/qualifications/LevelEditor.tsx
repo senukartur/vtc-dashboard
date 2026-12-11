@@ -6,16 +6,17 @@ import { useSession } from "../../app/Session.js";
 import { adrClasses, itemSchema } from "../../shared/catalog-selectors/contracts.js";
 import { CatalogSelector } from "../../shared/catalog-selectors/index.js";
 import { useCatalogQuery } from "../../shared/catalog-selectors/queries.js";
+import { type DistanceUnit, distanceUnit } from "../../shared/formatting.js";
 import { InfoTip } from "../../shared/ui/info-tip.js";
 import { LabelBadge } from "../../shared/ui/label-badge.js";
 import { Badge, Button, Card, Input, Label, Select } from "../../shared/ui/primitives.js";
 import { SegmentedControl } from "../../shared/ui/segmented-control.js";
 import { failureText, LimitList, needText, useLocale } from "./limits.js";
 import {
-  baseUnits,
   compareDecimal,
   damageCap,
   displayUnits,
+  formAmount,
   promotionPreview,
   tripCount,
 } from "./model.js";
@@ -137,15 +138,20 @@ function Loading({ query }: { query: { isError: boolean; refetch: () => unknown 
     <Card role="status">{t("loading")}</Card>
   );
 }
-function initial(detail: LevelDetail | null, ladder: Level[], locale: "ru" | "en"): Draft {
+function initial(
+  detail: LevelDetail | null,
+  ladder: Level[],
+  locale: "ru" | "en",
+  unit: DistanceUnit,
+): Draft {
   const limits = detail?.limits;
   return {
     name: detail?.name ?? "",
     position: detail?.position ?? ladder.length + 1,
     massMin: displayUnits(limits?.massMinKg ?? null, locale),
     massMax: displayUnits(limits?.massMaxKg ?? null, locale),
-    distanceMin: displayUnits(limits?.distanceMinM ?? null, locale),
-    distanceMax: displayUnits(limits?.distanceMaxM ?? null, locale),
+    distanceMin: displayUnits(limits?.distanceMinM ?? null, locale, unit),
+    distanceMax: displayUnits(limits?.distanceMaxM ?? null, locale, unit),
     cargoDamageMax:
       locale === "ru"
         ? (limits?.cargoDamageMaxPercent ?? "").replace(".", ",")
@@ -157,7 +163,7 @@ function initial(detail: LevelDetail | null, ladder: Level[], locale: "ru" | "en
     adrMode: limits?.adr.mode ?? "any",
     adrClasses: [...(limits?.adr.classes ?? [])],
     hardMode: limits?.hardModeRequired ?? false,
-    requiredDistance: displayUnits(detail?.conditions.requiredDistanceM ?? null, locale),
+    requiredDistance: displayUnits(detail?.conditions.requiredDistanceM ?? null, locale, unit),
     requiredTrips:
       detail?.conditions.requiredTrips === null || detail?.conditions.requiredTrips === undefined
         ? ""
@@ -165,14 +171,26 @@ function initial(detail: LevelDetail | null, ladder: Level[], locale: "ru" | "en
   };
 }
 /** Client checks mirror the server so most mistakes show next to their field. */
-function validate(draft: Draft, top: boolean) {
+function validate(
+  draft: Draft,
+  top: boolean,
+  detail: LevelDetail | null,
+  locale: "ru" | "en",
+  unit: DistanceUnit,
+) {
+  const limits = detail?.limits;
   const amounts = {
-    massMin: baseUnits(draft.massMin),
-    massMax: baseUnits(draft.massMax),
-    distanceMin: baseUnits(draft.distanceMin),
-    distanceMax: baseUnits(draft.distanceMax),
+    massMin: formAmount(draft.massMin, limits?.massMinKg ?? null, locale, "t"),
+    massMax: formAmount(draft.massMax, limits?.massMaxKg ?? null, locale, "t"),
+    distanceMin: formAmount(draft.distanceMin, limits?.distanceMinM ?? null, locale, unit),
+    distanceMax: formAmount(draft.distanceMax, limits?.distanceMaxM ?? null, locale, unit),
     cargoDamageMax: damageCap(draft.cargoDamageMax),
-    requiredDistance: baseUnits(draft.requiredDistance),
+    requiredDistance: formAmount(
+      draft.requiredDistance,
+      detail?.conditions.requiredDistanceM ?? null,
+      locale,
+      unit,
+    ),
   };
   const trips = tripCount(draft.requiredTrips);
   const errors: Partial<Record<keyof Draft | "conditions", string>> = {};
@@ -229,14 +247,15 @@ function Editor({
   const { t } = useTranslation("qualifications"),
     locale = useLocale(),
     navigate = useNavigate(),
-    [draft, setDraft] = useState(() => initial(detail, ladder, locale)),
+    unit = distanceUnit(game),
+    [draft, setDraft] = useState(() => initial(detail, ladder, locale, unit)),
     [touched, setTouched] = useState(false),
     [picking, setPicking] = useState<string | null>(null),
     base = useId();
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((previous) => ({ ...previous, [key]: value }));
   const top = detail ? detail.nextLevel === null : draft.position === ladder.length + 1;
-  const { errors, amounts, conditions } = validate(draft, top);
+  const { errors, amounts, conditions } = validate(draft, top, detail, locale, unit);
   const shown = (key: keyof typeof errors) => (touched ? errors[key] : undefined);
   const nextName = detail?.nextLevel?.name ?? null;
   const preview =
@@ -387,7 +406,7 @@ function Editor({
             />
             <RangeField
               label={t("distanceLabel")}
-              unit={t("km")}
+              unit={t(unit)}
               tip={
                 <InfoTip label={t("distanceTipLabel")}>
                   <p>{t("distanceTip")}</p>
@@ -587,7 +606,7 @@ function Editor({
             <div className="qualification-condition-fields">
               <FormField
                 id={field("distance")}
-                label={t("distanceField")}
+                label={t(unit === "mi" ? "distanceFieldMi" : "distanceField")}
                 error={shown("requiredDistance")}
               >
                 <Input
@@ -654,11 +673,11 @@ function Editor({
         <aside className="qualification-summary">
           <Card className="stack">
             <h2>{t("summaryTitle")}</h2>
-            <LimitList limits={previewLimits} />
+            <LimitList limits={previewLimits} game={game} />
             <dl className="qualification-limit-list">
               <div>
                 <dt>{t("summaryNext")}</dt>
-                <dd>{top ? t("top") : needText(t, conditions, locale)}</dd>
+                <dd>{top ? t("top") : needText(t, conditions, locale, distanceUnit(game))}</dd>
               </div>
             </dl>
           </Card>

@@ -1,7 +1,12 @@
 import type { TFunction } from "i18next";
 import { Check, CircleHelp, Flame, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Locale } from "../../shared/formatting.js";
+import {
+  type DistanceUnit,
+  distanceUnit,
+  type Game,
+  type Locale,
+} from "../../shared/formatting.js";
 import { damageCapText, damagePercentText, rangeText, useLocale } from "./limits.js";
 import { observedQuantity } from "./model.js";
 import type { DTO } from "./transport.js";
@@ -25,7 +30,7 @@ const labels = {
  * Observed distance and mass are rounded (no raw telemetry decimals) unless rounding would blur
  * them against an exact limit.
  */
-export function ruleTexts(t: T, rule: Rule, locale: Locale) {
+export function ruleTexts(t: T, rule: Rule, locale: Locale, unit: DistanceUnit = "km") {
   const unknown = t("observedUnknown");
   switch (rule.rule) {
     case "cargo_mass":
@@ -49,8 +54,8 @@ export function ruleTexts(t: T, rule: Rule, locale: Locale) {
     case "distance":
       return {
         label: t(labels.distance),
-        observed: observedQuantity(rule.observedM, "km", locale, [rule.minM, rule.maxM]) ?? unknown,
-        limit: rangeText(t, rule.minM, rule.maxM, "km", locale),
+        observed: observedQuantity(rule.observedM, unit, locale, [rule.minM, rule.maxM]) ?? unknown,
+        limit: rangeText(t, rule.minM, rule.maxM, unit, locale),
       };
     case "trailer_types":
       return {
@@ -96,11 +101,14 @@ export function ruleTexts(t: T, rule: Rule, locale: Locale) {
  */
 export function QualificationCheckList({
   check,
+  game,
   headingLevel = 2,
   headingId,
   rulesOnly = false,
 }: {
   check: DTO["QualificationCheck"];
+  /** The checked trip's game: an ATS distance reads in miles. */
+  game: Game;
   headingLevel?: 2 | 3;
   /** Lets the surrounding card or region take its accessible name from the heading. */
   headingId?: string;
@@ -128,7 +136,7 @@ export function QualificationCheckList({
       {check.rules.length > 0 && (
         <ul className="qualification-check-list">
           {check.rules.map((rule) => {
-            const text = ruleTexts(t, rule, locale),
+            const text = ruleTexts(t, rule, locale, distanceUnit(game)),
               Icon = icons[rule.result];
             return (
               <li key={rule.rule} data-result={rule.result}>

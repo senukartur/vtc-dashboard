@@ -30,6 +30,7 @@ import {
   Required,
   RouteBasics,
   shiftMass,
+  shiftMiles,
   TimeFields,
 } from "./fields.js";
 import { EditorGallery, useEditorGallery } from "./gallery.js";
@@ -437,6 +438,8 @@ function EventEditorForm({
     if (value === null) return text.noValue;
     if (incompleteOverlapTime(field, value)) return text.conflictIncompleteTime;
     if (field === "prescribedMassKg") return `${shiftMass(value, -3)} ${text.tonnes}`;
+    if (field === "distanceKm" && form.game === "ats")
+      return `${shiftMiles(value, "mi")} ${text.miles}`;
     if (field === "requiredDlcIds") {
       const entries = side === "local" ? dlcs : savedDlcs;
       return value
@@ -541,6 +544,7 @@ function EventEditorForm({
                 name="distanceKm"
                 value={form.distanceKm}
                 error={errors.distanceKm}
+                miles={form.game === "ats"}
                 onChange={(value) => change("distanceKm", value)}
               />
               <EditorField base={id} name="requiredDlcIds" error={errors.requiredDlcIds}>

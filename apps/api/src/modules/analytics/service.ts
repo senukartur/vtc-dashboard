@@ -23,8 +23,8 @@ import {
 import { addDistances, decimal } from "./distance.js";
 import { afterIndex, type LeaderboardPosition, pagination } from "./pagination.js";
 
-export { addDistances, decimal, subtractDistances } from "./distance.js";
 export type { BreakdownQuery } from "./breakdown.js";
+export { addDistances, decimal, subtractDistances } from "./distance.js";
 
 type Analytics = components["schemas"]["Analytics"];
 type CompanyAnalytics = components["schemas"]["AnalyticsStage4Company"];
@@ -676,6 +676,7 @@ export function createAnalytics(
           .client(tx)
           .select({
             id: trips.id,
+            game: trips.game,
             reportingAt: trips.reportingAt,
             actualDistanceM: trips.actualDistanceM,
             version: trips.version,
@@ -709,6 +710,9 @@ export function createAnalytics(
         const projectionPending = pendingRows.length > 0;
         let projectionVersion = 1;
         let totalDistance = "0";
+        const byGame: GameTotals[] = (query.game ? [query.game] : (["ets2", "ats"] as const)).map(
+          (game) => ({ game, acceptedTrips: 0, actualDistanceM: "0" }),
+        );
 
         const buckets = generateBuckets(query.fromDate, query.toDateExclusive, granularity);
         const bucketMap = new Map(buckets.map((b) => [b.date, b]));
@@ -722,6 +726,11 @@ export function createAnalytics(
           }
           const rowDistance = decimal(row.actualDistanceM);
           totalDistance = addDistances(totalDistance, rowDistance);
+          const gameTotals = byGame.find((item) => item.game === row.game);
+          if (gameTotals) {
+            gameTotals.acceptedTrips += 1;
+            gameTotals.actualDistanceM = addDistances(gameTotals.actualDistanceM, rowDistance);
+          }
 
           if (row.reportingAt) {
             const bucketKey = formatDateInTimezone(
@@ -748,6 +757,7 @@ export function createAnalytics(
           computedAt: new Date().toISOString(),
           projectionVersion,
           projectionPending,
+          byGame,
         };
       });
     },
@@ -783,6 +793,14 @@ export function createAnalytics(
               actualDistanceM: sql<string>`coalesce(sum(truncate(${trips.actualDistanceM}, 1)), 0)`,
               ets2: sql<number | string | null>`max(${trips.game} = ${"ets2"})`,
               ats: sql<number | string | null>`max(${trips.game} = ${"ats"})`,
+              ets2Trips: sql<number | string | null>`sum(${trips.game} = ${"ets2"})`,
+              ets2DistanceM: sql<
+                string | null
+              >`sum(case when ${trips.game} = ${"ets2"} then truncate(${trips.actualDistanceM}, 1) end)`,
+              atsTrips: sql<number | string | null>`sum(${trips.game} = ${"ats"})`,
+              atsDistanceM: sql<
+                string | null
+              >`sum(case when ${trips.game} = ${"ats"} then truncate(${trips.actualDistanceM}, 1) end)`,
             })
             .from(trips)
             .where(
@@ -805,6 +823,18 @@ export function createAnalytics(
               acceptedTrips: Number(row?.acceptedTrips ?? 0),
               actualDistanceM: decimal(row?.actualDistanceM),
               games: publicGames(row?.ets2, row?.ats),
+              byGame: [
+                {
+                  game: "ets2",
+                  acceptedTrips: Number(row?.ets2Trips ?? 0),
+                  actualDistanceM: decimal(row?.ets2DistanceM),
+                },
+                {
+                  game: "ats",
+                  acceptedTrips: Number(row?.atsTrips ?? 0),
+                  actualDistanceM: decimal(row?.atsDistanceM),
+                },
+              ],
             },
           };
         });

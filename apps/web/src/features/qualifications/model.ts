@@ -1,7 +1,14 @@
 // Pure presentation helpers. The server applies every limit and promotes drivers; these only
 // format its data, convert form units and preview a draft.
 import type { TFunction } from "i18next";
-import { decimalShift, formatQuantity, type Locale } from "../../shared/formatting.js";
+import {
+  baseFromDisplay,
+  decimalShift,
+  displayThousandths,
+  formatQuantity,
+  type Locale,
+  type QuantityUnit,
+} from "../../shared/formatting.js";
 import { formatRoundedQuantity, roundedQuantity } from "../trips/trip-page-model.js";
 import { type Conditions, type DTO, type Limits, QualificationFailure } from "./transport.js";
 
@@ -24,15 +31,20 @@ export function compareDecimal(a: string, b: string): number {
   return fx === fy ? 0 : fx < fy ? -1 : 1;
 }
 /**
- * A form amount in display units (t or km) as an exact base-unit string (kg or m). Empty is
+ * A form amount in display units (t, km or mi) as an exact base-unit string (kg or m). Empty is
  * `null` (no limit); anything else that is not a non-negative decimal is `undefined`.
  */
-export function baseUnits(value: string): string | null | undefined {
+export function baseUnits(value: string, unit: QuantityUnit = "km"): string | null | undefined {
   const clean = value.trim().replace(",", ".");
   if (clean === "") return null;
   if (!DECIMAL.test(clean)) return undefined;
   const [whole = "0", fraction = ""] = clean.split(".");
   if (whole.length > 17 || fraction.length > 21) return undefined;
+  if (unit === "mi")
+    return baseFromDisplay(
+      `${whole.replace(/^0+(?=\d)/, "")}${fraction ? `.${fraction}` : ""}`,
+      "mi",
+    );
   const integer = `${whole}${fraction.slice(0, 3).padEnd(3, "0")}`.replace(/^0+(?=\d)/, "");
   const rest = fraction.slice(3).replace(/0+$/, "");
   return rest ? `${integer}.${rest}` : integer;
@@ -46,11 +58,31 @@ export function damageCap(value: string): string | null | undefined {
   const exact = fraction ? `${whole}.${fraction}` : whole;
   return compareDecimal(exact, "100") <= 0 ? exact : undefined;
 }
-/** A base-unit amount (kg or m) for a form field in display units, in the viewer's notation. */
-export function displayUnits(value: string | null, locale: "ru" | "en"): string {
+/**
+ * A base-unit amount (kg or m) for a form field in display units, in the viewer's notation. Miles
+ * are rounded to thousandths; see `formAmount` for keeping an untouched value exact.
+ */
+export function displayUnits(
+  value: string | null,
+  locale: "ru" | "en",
+  unit: QuantityUnit = "km",
+): string {
   if (value === null) return "";
-  const shifted = decimalShift(value, 3);
+  const shifted = decimalShift(displayThousandths(value, unit), 3);
   return locale === "ru" ? shifted.replace(".", ",") : shifted;
+}
+/**
+ * A form amount as base units, keeping the stored `original` while the field still shows it: a
+ * mile value rounded for display must not rewrite an untouched limit.
+ */
+export function formAmount(
+  value: string,
+  original: string | null,
+  locale: "ru" | "en",
+  unit: QuantityUnit = "km",
+): string | null | undefined {
+  if (original !== null && value.trim() === displayUnits(original, locale, unit)) return original;
+  return baseUnits(value, unit);
 }
 /** A whole trip count; empty is `null`, anything invalid is `undefined`. */
 export function tripCount(value: string): number | null | undefined {
@@ -174,16 +206,16 @@ export function failureText(
  */
 export function observedQuantity(
   value: string | null,
-  unit: "km" | "t",
+  unit: QuantityUnit,
   locale: Locale,
   bounds: (string | null)[] = [],
 ) {
   const rounded = roundedQuantity(value, unit);
   if (value === null || !rounded) return null;
-  const exact = decimalShift(value, 3);
+  const exact = decimalShift(displayThousandths(value, unit), 3);
   const misleading = bounds.some((bound) => {
     if (bound === null) return false;
-    const limit = decimalShift(bound, 3);
+    const limit = decimalShift(displayThousandths(bound, unit), 3);
     // "< 1 km" or "< 0,1 т" hides where the value lies against a bound up to that step.
     if (rounded.lessThan)
       return compareDecimal(limit, "0") > 0 && compareDecimal(limit, rounded.value) <= 0;

@@ -203,7 +203,7 @@ export const driverTranslations = {
     },
     chart: {
       title: "Пробег по месяцам",
-      unit: "км · принятые рейсы",
+      unit: "{{unit}} · принятые рейсы",
       reportingTz: "Часовой пояс отчётности",
       view: "Вид",
       viewChart: "График",
@@ -440,7 +440,7 @@ export const driverTranslations = {
     },
     chart: {
       title: "Distance by month",
-      unit: "km · accepted trips",
+      unit: "{{unit}} · accepted trips",
       reportingTz: "Reporting timezone",
       view: "View",
       viewChart: "Chart",

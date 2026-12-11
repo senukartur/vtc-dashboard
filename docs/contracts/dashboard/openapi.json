@@ -16582,6 +16582,15 @@
           },
           "projectionPending": {
             "type": "boolean"
+          },
+          "byGame": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsStage4GameTotals"
+            },
+            "minItems": 1,
+            "maxItems": 2,
+            "description": "Member analytics: ets2 then ats including zeros; only the filtered game when game is set."
           }
         },
         "required": [
@@ -16775,6 +16784,15 @@
                     },
                     "uniqueItems": true,
                     "maxItems": 2
+                  },
+                  "byGame": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/AnalyticsStage4GameTotals"
+                    },
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "description": "Accepted trips and distance of the month per game, ets2 then ats including zeros."
                   }
                 },
                 "required": [
@@ -22105,6 +22123,15 @@
           },
           "actualDistanceM": {
             "$ref": "#/components/schemas/Decimal"
+          },
+          "byGame": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsStage4GameTotals"
+            },
+            "minItems": 1,
+            "maxItems": 2,
+            "description": "The same totals per game: ets2 then ats including zeros; only the filtered game when a game filter is set."
           }
         },
         "required": [

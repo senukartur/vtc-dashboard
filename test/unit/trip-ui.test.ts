@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import {
+  formatTripRevenue,
+  lifetimeDistance,
+  roundedTripDistanceM,
   tripListFilters,
   tripListTimestamp,
   tripPeriodBounds,
   tripSearch,
-  roundedTripDistanceM,
-  formatTripRevenue,
 } from "../../apps/web/src/features/trips/list-model.ts";
 import { tripTranslations } from "../../apps/web/src/features/trips/translations.ts";
 import {
@@ -40,9 +41,42 @@ test("journal distance rounds exact metres to whole kilometres without losing la
   ] as const)
     expect(roundedTripDistanceM(metres)).toBe(rounded);
   expect(roundedTripDistanceM(null)).toBeNull();
-  expect(formatTripRevenue("9007199254740993", "en")).toBe("9,007,199,254,740,993");
-  expect(formatTripRevenue("-1250", "en")).toBe("−1,250");
-  expect(formatTripRevenue("0", "ru")).toBe("0");
+  // ATS rounds to whole miles; the result stays exact metres of those miles.
+  expect(roundedTripDistanceM("250000", "mi")).toBe("249448.32");
+  expect(roundedTripDistanceM("804.672", "mi")).toBe("1609.344");
+});
+test("lifetime distance keeps kilometres and names each game in its own unit", () => {
+  const ets2 = { game: "ets2" as const, acceptedTrips: 2, actualDistanceM: "400000" };
+  const ats = { game: "ats" as const, acceptedTrips: 1, actualDistanceM: "160934.4" };
+  expect(
+    lifetimeDistance({ acceptedTrips: 3, actualDistanceM: "560934.4", byGame: [ets2, ats] }, "en"),
+  ).toBe("560.9344 km (ETS2 400 km · ATS 100 mi)");
+  expect(
+    lifetimeDistance({ acceptedTrips: 1, actualDistanceM: "160934.4", byGame: [ats] }, "ru"),
+  ).toBe("100 миль");
+  expect(lifetimeDistance({ acceptedTrips: 0, actualDistanceM: "0" }, "en")).toBe("0 km");
+  // A game without accepted trips adds nothing: the other game's total reads in its own unit.
+  expect(
+    lifetimeDistance(
+      {
+        acceptedTrips: 1,
+        actualDistanceM: "160934.4",
+        byGame: [{ ...ets2, acceptedTrips: 0, actualDistanceM: "0" }, ats],
+      },
+      "en",
+    ),
+  ).toBe("100 mi");
+});
+test("trip revenue uses the reported currency, else the game's own", () => {
+  const revenue = (amount: string, currency: string | null = null) => ({ amount, currency });
+  expect(formatTripRevenue(revenue("9007199254740993"), "ets2", "en")).toBe(
+    "€9,007,199,254,740,993",
+  );
+  expect(formatTripRevenue(revenue("-1250"), "ats", "en")).toBe("−$1,250");
+  expect(formatTripRevenue(revenue("12480"), "ats", "ru").replace(/\s/g, " ")).toBe("12 480 $");
+  expect(formatTripRevenue(revenue("0"), "ets2", "ru").replace(/\s/g, " ")).toBe("0 €");
+  expect(formatTripRevenue(revenue("12480", "EUR"), "ats", "en")).toBe("€12,480");
+  expect(formatTripRevenue(revenue("5", "Credits"), "ets2", "en")).toBe("5 Credits");
 });
 test("generated trip runtime envelopes accept reviewed fixtures and reject private summary additions", () => {
   const operations: Record<string, Parameters<typeof schema>[0]> = {

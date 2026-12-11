@@ -222,6 +222,7 @@ function DriverProfileContent({ memberId }: { memberId: string }) {
             <DistanceByMonth
               query={analyticsView}
               locale={locale}
+              game={effectiveGame}
               onRetry={() => void retryAnalytics()}
             />
           </div>

@@ -46,7 +46,7 @@ export function TripTechnicalDetails({ view }: { view: DTO["TripPrivate"] }) {
               }}
             />
             <Codes values={view.reviewReasonCodes} />
-            <EffectiveFacts facts={view.effectiveFacts} />
+            <EffectiveFacts facts={view.effectiveFacts} game={view.summary.game} />
             {view.manualRevision && (
               <section className="stack">
                 <ReferenceFacts revision={view.manualRevision} />

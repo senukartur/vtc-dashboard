@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../app/Session.js";
 import { CatalogSelector } from "../../shared/catalog-selectors/index.js";
-import { formatQuantity } from "../../shared/formatting.js";
+import { distanceUnit, formatQuantity } from "../../shared/formatting.js";
 import { DateTimeField } from "../../shared/ui/date-time-field.js";
 import { Button, Card, FieldError, Input, Label } from "../../shared/ui/primitives.js";
 import { EvidenceUpload } from "../manual-reports/fields.js";
@@ -16,6 +16,7 @@ import {
   catalogKinds,
   correctableFacts,
   correctionBody,
+  correctionFieldKey,
   correctionFields,
   draftChanges,
   initialDraft,
@@ -100,7 +101,9 @@ function CorrectionForm({
     label = useTripLabel(view.summary),
     facts = useMemo(() => correctableFacts(state), [state]),
     manual = view.effectiveFacts?.provider === "manual",
-    [draft, setDraft] = useState<CorrectionDraft>(() => initialDraft(facts, timezone)),
+    [draft, setDraft] = useState<CorrectionDraft>(() =>
+      initialDraft(facts, timezone, view.summary.game),
+    ),
     [reason, setReason] = useState(""),
     [evidence, setEvidence] = useState<string[]>([]),
     [ready, setReady] = useState(true),
@@ -111,7 +114,7 @@ function CorrectionForm({
     reportEvidence = manual
       ? view.evidence.filter((e) => e.state === "ready").map((e) => e.id)
       : [],
-    { changes, errors } = draftChanges(draft, facts, timezone),
+    { changes, errors } = draftChanges(draft, facts, timezone, view.summary.game),
     body = correctionBody(changes, reason, [...reportEvidence, ...evidence]),
     uploadsReady = !evidence.length || ready,
     evidenceMissing = manual && !reportEvidence.length,
@@ -230,7 +233,7 @@ function CorrectionForm({
                 .filter((field) => changes[field] !== undefined)
                 .map((field) => (
                   <div key={field}>
-                    <dt>{t(`correctField_${field}`)}</dt>
+                    <dt>{t(correctionFieldKey(field, view.summary.game))}</dt>
                     <dd>
                       <CorrectionValue
                         field={field}
@@ -303,7 +306,7 @@ function CorrectionInput({
     hintId = `${id}-was`,
     errorId = `${id}-error`,
     describedBy = error ? `${hintId} ${errorId}` : hintId,
-    title = t(`correctField_${field}`),
+    title = t(correctionFieldKey(field, game)),
     hint = <ReportedHint fact={fact} manual={manual} game={game} id={hintId} />;
   if (isCatalogField(field))
     return (
@@ -369,7 +372,10 @@ function LockedFacts({
   const add = (field: CorrectionField, value: ReactNode) => {
     if (!editable.includes(field)) rows.push({ field, value });
   };
-  add("actualDistanceM", formatQuantity(summary.actualDistanceM, "km", locale));
+  add(
+    "actualDistanceM",
+    formatQuantity(summary.actualDistanceM, distanceUnit(summary.game), locale),
+  );
   if (facts?.actualStartAt)
     add(
       "actualStartAt",
@@ -399,7 +405,7 @@ function LockedFacts({
           <dl className="trip-detail-kv">
             {rows.map(({ field, value }) => (
               <div key={field}>
-                <dt>{t(`correctField_${field}`)}</dt>
+                <dt>{t(correctionFieldKey(field, view.summary.game))}</dt>
                 <dd>{value}</dd>
               </div>
             ))}

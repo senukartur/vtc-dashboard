@@ -1,7 +1,7 @@
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, type To } from "react-router-dom";
-import { formatQuantity, formatUtc } from "../../shared/formatting.js";
+import { distanceUnit, formatQuantity, formatUtc } from "../../shared/formatting.js";
 import { DataTable, type DataTableColumn, type DataTableProps } from "../../shared/ui/DataTable.js";
 import { CatalogName, GameChip } from "../trips/TripTable.js";
 import type { DTO } from "../trips/transport.js";
@@ -108,7 +108,7 @@ export function DispatchQueueTable({
       header: t("dispatchDistance"),
       cardLabel: false,
       className: "dispatch-distance review-muted",
-      cell: ({ trip }) => formatQuantity(trip.actualDistanceM, "km", locale),
+      cell: ({ trip }) => formatQuantity(trip.actualDistanceM, distanceUnit(trip.game), locale),
     },
     {
       id: "reason",

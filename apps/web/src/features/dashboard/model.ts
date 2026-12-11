@@ -1,7 +1,12 @@
 // Pure overview dashboard helpers: filter values, period ranges, progress geometry and, since
 // VTC-159, the previous-period comparison with exact deltas and localized date labels.
 import type { components } from "@vtc/contracts";
-import { chartGeometry, type Locale } from "../../shared/formatting.js";
+import {
+  baseFromDisplay,
+  chartGeometry,
+  type DistanceUnit,
+  type Locale,
+} from "../../shared/formatting.js";
 
 export type GameFilter = "all" | "ets2" | "ats";
 export type PeriodFilter = "thisMonth" | "lastMonth" | "last30Days" | "last7Days";
@@ -256,11 +261,17 @@ function scaledString(value: bigint, scale: number): string {
  * The average accepted trip in metres, rounded half up to whole kilometres (whole thousands of
  * metres). Null without trips, so the tile says "No trips" instead of dividing by zero.
  */
-export function averageDistanceM(distanceM: string, trips: number): string | null {
+export function averageDistanceM(
+  distanceM: string,
+  trips: number,
+  unit: DistanceUnit = "km",
+): string | null {
   if (!Number.isSafeInteger(trips) || trips <= 0) return null;
   const { digits, scale } = decimalParts(distanceM);
-  const divisor = 10n ** BigInt(scale) * BigInt(trips) * 1000n;
-  return String(((2n * digits + divisor) / (2n * divisor)) * 1000n);
+  // Whole kilometres, or whole miles of 1609.344 m, half up; the result is in metres.
+  const numerator = unit === "mi" ? digits * 1000n : digits;
+  const divisor = 10n ** BigInt(scale) * BigInt(trips) * (unit === "mi" ? 1_609_344n : 1000n);
+  return baseFromDisplay(String((2n * numerator + divisor) / (2n * divisor)), unit);
 }
 
 export type Delta =

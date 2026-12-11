@@ -160,6 +160,7 @@ const en = {
   to: "to",
   tonnes: "t",
   km: "km",
+  mi: "mi",
   distanceTip: "The actual distance counts: it is known from telemetry and from a manual report.",
   distanceTipLabel: "About trip distance",
   trailerPick: "Trailer type",
@@ -183,6 +184,7 @@ const en = {
   conditionsTip4: "The highest level may have no conditions.",
   conditionsTopTitle: "Promotion conditions (highest level)",
   distanceField: "Distance on the level, km",
+  distanceFieldMi: "Distance on the level, mi",
   tripsField: "Trips on the level",
   conditionsRequired:
     "Enter a distance or a number of trips, otherwise drivers cannot move to the next level.",
@@ -415,6 +417,7 @@ const ru: Messages = {
   to: "до",
   tonnes: "т",
   km: "км",
+  mi: "миль",
   distanceTip: "Считается фактический пробег: он есть и в телеметрии, и в ручном отчёте.",
   distanceTipLabel: "О расстоянии рейса",
   trailerPick: "Тип прицепа",
@@ -438,6 +441,7 @@ const ru: Messages = {
   conditionsTip4: "У высшего уровня условий может не быть.",
   conditionsTopTitle: "Условия перехода (высший уровень)",
   distanceField: "Пробег на уровне, км",
+  distanceFieldMi: "Пробег на уровне, мили",
   tripsField: "Рейсов на уровне",
   conditionsRequired:
     "Укажите пробег или количество рейсов — иначе водители не смогут перейти на следующий уровень.",

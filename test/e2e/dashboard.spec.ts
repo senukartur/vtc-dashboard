@@ -167,7 +167,7 @@ test.describe("Company Dashboard E2E", () => {
       // 125,430 km over 42 trips: 2,986.43 km, shown in whole kilometres.
       await expect(kpiValues(page)).toHaveText(["125,430 km", "42", "2,986 km", "2"]);
       await expect(kpiSubs(page)).toHaveText([
-        "ETS2 61,430 km · ATS 64,000 km",
+        "ETS2 61,430 km · ATS 39,767.756 mi",
         "ETS2 20 · ATS 22",
         "per accepted trip",
         "Active members: 5",
@@ -1232,6 +1232,7 @@ test.describe("Company Dashboard E2E", () => {
           gameGroup(page).getByRole("button", { name: "All games", exact: true }),
           gameGroup(page).getByRole("button", { name: "ETS2", exact: true }),
           gameGroup(page).getByRole("button", { name: "ATS", exact: true }),
+          kpis(page).getByRole("button", { name: "How the combined distance is counted" }),
           chartCard(page).getByRole("button", { name: "Daily", exact: true }),
           chartCard(page).getByRole("button", { name: "Monthly", exact: true }),
           chartCard(page).getByRole("button", { name: "Chart", exact: true }),
@@ -1363,7 +1364,7 @@ test.describe("Company Dashboard E2E", () => {
       // Active drivers equal the ranked members of the same period, as the API guarantees.
       await expect(kpiValues(page)).toHaveText(["1,505,160 km", "504", "2,986 km", "15"]);
       await expect(kpiSubs(page)).toHaveText([
-        "ETS2 737,160 km · ATS 768,000 km",
+        "ETS2 737,160 km · ATS 477,213.076 mi",
         "ETS2 240 · ATS 264",
         "per accepted trip",
         "Active members: 5",

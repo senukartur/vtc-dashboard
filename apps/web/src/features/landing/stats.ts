@@ -1,8 +1,9 @@
 import type { components } from "@vtc/contracts";
 import { formatDecimal, formatQuantity } from "../../shared/formatting.js";
+import { bothGames, gameDistanceText } from "../../shared/game-distance.js";
 import { withReadSlot } from "../../shared/read-scheduler.js";
 import { schema } from "../dashboard/transport.js";
-import { publicContent, type PublicLocale } from "./content.js";
+import { type PublicLocale, publicContent } from "./content.js";
 import { monthLabel } from "./model.js";
 
 export type CompanyStats = components["schemas"]["CompanyStatsPublic"];
@@ -36,6 +37,8 @@ export type StatsTile = {
   key: "members" | "trips" | "distance" | "games";
   label: string;
   value: string;
+  /** Distance only: each game in its own unit while the month has trips of both. */
+  detail?: string;
 };
 export type StatsView = { caption: string | null; tiles: StatsTile[] };
 
@@ -51,6 +54,8 @@ export function statsView(stats: CompanyStats, locale: PublicLocale): StatsView 
       },
     ];
   if (month.status !== "available") return { caption: null, tiles };
+  // The total stays in kilometres; the split names each played game in its own unit.
+  const split = month.games.length === 2 ? bothGames(month.byGame) : null;
   tiles.push(
     {
       key: "trips",
@@ -61,6 +66,9 @@ export function statsView(stats: CompanyStats, locale: PublicLocale): StatsView 
       key: "distance",
       label: c.statsDistance,
       value: formatQuantity(month.actualDistanceM, "km", locale),
+      ...(split && {
+        detail: split.map((item) => gameDistanceText(item, locale)).join(" · "),
+      }),
     },
   );
   const games = (["ets2", "ats"] as const).filter((game) => month.games.includes(game));

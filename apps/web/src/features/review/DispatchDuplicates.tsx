@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { formatQuantity, formatUtc } from "../../shared/formatting.js";
+import { distanceUnit, formatQuantity, formatUtc } from "../../shared/formatting.js";
 import { queryString, useCursorPages } from "../../shared/paging.js";
 import { Pager } from "../../shared/ui/pager.js";
 import { Button, Card, Label, Select } from "../../shared/ui/primitives.js";
@@ -40,7 +40,8 @@ function DuplicateTrip({
         {new Intl.NumberFormat(locale, { useGrouping: false }).format(trip.number)}
       </Link>
       <span>
-        <CatalogName value={trip.cargo} /> · {formatQuantity(trip.actualDistanceM, "km", locale)}
+        <CatalogName value={trip.cargo} /> ·{" "}
+        {formatQuantity(trip.actualDistanceM, distanceUnit(trip.game), locale)}
       </span>
       <span className="review-muted">
         {formatUtc(trip.reportingAt, locale, timezone)} ·{" "}

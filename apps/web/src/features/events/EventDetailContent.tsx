@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { catalogParams } from "../../shared/catalog-selectors/contracts.js";
 import { useCatalogQuery } from "../../shared/catalog-selectors/queries.js";
+import { baseFromDisplay, distanceUnit, formatQuantity } from "../../shared/formatting.js";
 import { Card } from "../../shared/ui/primitives.js";
 import { CompanyLogo } from "../catalogs/CompanyLogo.js";
 import { depotListSchema } from "../catalogs/transport.js";
@@ -175,9 +176,11 @@ export function EventRoute({ event, publicView }: { event: DetailEvent; publicVi
           <dd>
             {event.distanceKm === null
               ? t("notSpecified")
-              : t("distanceKm", {
-                  value: locale === "ru" ? event.distanceKm.replace(".", ",") : event.distanceKm,
-                })}
+              : formatQuantity(
+                  baseFromDisplay(event.distanceKm, "km"),
+                  distanceUnit(event.game),
+                  locale,
+                )}
           </dd>
         </div>
       </dl>

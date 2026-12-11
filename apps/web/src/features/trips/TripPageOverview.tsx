@@ -11,12 +11,13 @@ import {
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { distanceUnit } from "../../shared/formatting.js";
 import { InfoTip } from "../../shared/ui/info-tip.js";
 import { Badge, Button, Card } from "../../shared/ui/primitives.js";
 import { HardModeBadge, SourceBadge, StatusBadge } from "./badges.js";
+import { type CorrectionField, correctionFieldKey } from "./correction-model.js";
 import { PlaceName, useWhen } from "./TripPageSections.js";
 import { GameChip } from "./TripTable.js";
-import type { CorrectionField } from "./correction-model.js";
 import type { DTO } from "./transport.js";
 import {
   type AcceptedLine,
@@ -44,7 +45,9 @@ function CountedLine({ line }: { line: AcceptedLine }) {
     when = useWhen(),
     locale = i18n.resolvedLanguage === "en" ? "en" : "ru",
     game = line.game.toUpperCase(),
-    distance = line.distance ? formatRoundedQuantity(line.distance, "km", locale) : null,
+    distance = line.distance
+      ? formatRoundedQuantity(line.distance, distanceUnit(line.game), locale)
+      : null,
     actor = line.system ? t("system") : line.actor,
     by = [actor, line.at ? when(line.at) : null].filter(Boolean).join(", ");
   return (
@@ -144,6 +147,7 @@ export function TripStatusBanner({
   fixPath,
   correctPath = null,
   fields = [],
+  game = "ets2",
   correctionPending = false,
 }: {
   banner: TripBanner;
@@ -153,6 +157,8 @@ export function TripStatusBanner({
   correctPath?: string | null;
   /** The facts the owner can correct, named after the note. */
   fields?: readonly CorrectionField[];
+  /** The trip's game: an ATS distance is named in miles. */
+  game?: DTO["TripSummary"]["game"];
   /** A pending driver correction titles the banner (variant A, VTC-169). */
   correctionPending?: boolean;
 }) {
@@ -199,7 +205,7 @@ export function TripStatusBanner({
         {banner.action === "fix" && !fixPath && fields.length > 0 && (
           <span className="trip-banner-text">
             {t("fixBannerFields", {
-              fields: fields.map((field) => t(`correctField_${field}`)).join(", "),
+              fields: fields.map((field) => t(correctionFieldKey(field, game))).join(", "),
             })}
           </span>
         )}

@@ -1,13 +1,19 @@
 // Pure model of a driver's own trip correction (VTC-169): what the author may change, the draft in
 // display units and the exact TripCorrectionInput. The server still validates every rule.
-import { decimalShift } from "../../shared/formatting.js";
+import {
+  baseFromDisplay,
+  decimalShift,
+  displayThousandths,
+  distanceUnit,
+  type Game,
+} from "../../shared/formatting.js";
 import { referenceInstant, referenceLocalValue } from "../manual-reports/reference-time.js";
 import { canonicalDecimal, type DTO } from "./transport.js";
 
 export type CorrectionField = DTO["TripCorrectionField"];
 export type CorrectionFact = DTO["TripCorrectionFact"];
 export type Changes = Partial<Pick<DTO["TripCorrectionInput"], CorrectionField>>;
-/** Entered values: kilometres, tonnes, wall-clock minutes in the display zone or catalog IDs. */
+/** Entered values: kilometres or miles, tonnes, wall-clock minutes in the display zone or IDs. */
 export type CorrectionDraft = Partial<Record<CorrectionField, string>>;
 export type CorrectionError = "correctionNumber" | "correctionTime" | "correctionOrder";
 
@@ -33,8 +39,23 @@ export const isCatalogField = (field: CorrectionField): field is CatalogField =>
   field in catalogKinds;
 export const isTimeField = (field: CorrectionField) =>
   field === "actualStartAt" || field === "actualCompletedAt";
-/** Distance in kilometres and mass in tonnes on screen; metres and kilograms on the wire. */
-const places: Partial<Record<CorrectionField, number>> = { actualDistanceM: 3, cargoMassKg: 3 };
+/** Distance in the game's kilometres or miles and mass in tonnes on screen; metres and kilograms on the wire. */
+const units = (game: Game) => ({ actualDistanceM: distanceUnit(game), cargoMassKg: "t" as const });
+const quantityUnit = (field: CorrectionField, game: Game) =>
+  field === "actualDistanceM" || field === "cargoMassKg" ? units(game)[field] : undefined;
+
+/** The label key of a fact; an ATS distance is entered in miles. */
+export function correctionFieldKey(field: CorrectionField, game: Game) {
+  return field === "actualDistanceM" && game === "ats"
+    ? "correctField_actualDistanceM_mi"
+    : (`correctField_${field}` as const);
+}
+
+/** A reported base-unit value as the form shows it. */
+function shownValue(reported: string, unit: "km" | "mi" | "t") {
+  const canonical = canonicalDecimal(reported);
+  return canonical ? decimalShift(displayThousandths(canonical, unit), 3) : undefined;
+}
 
 /** Lossless base-10 multiplication by 10^places of a canonical decimal. */
 export function decimalScale(value: string, digits: number): string {
@@ -61,14 +82,18 @@ export function unconfirmedFields(view: DTO["TripPrivate"] | null): ReadonlySet<
 }
 
 /** The draft starts from what the source reported, even when it is unconfirmed. */
-export function initialDraft(facts: readonly CorrectionFact[], timezone: string): CorrectionDraft {
+export function initialDraft(
+  facts: readonly CorrectionFact[],
+  timezone: string,
+  game: Game = "ets2",
+): CorrectionDraft {
   const draft: CorrectionDraft = {};
   for (const { field, reported } of facts) {
     if (reported === null) continue;
-    const shift = places[field];
-    if (shift !== undefined) {
-      const canonical = canonicalDecimal(reported);
-      if (canonical) draft[field] = decimalShift(canonical, shift);
+    const unit = quantityUnit(field, game);
+    if (unit !== undefined) {
+      const shown = shownValue(reported, unit);
+      if (shown) draft[field] = shown;
     } else if (isTimeField(field)) {
       const local = referenceLocalValue(reported, timezone);
       if (local) draft[field] = local;
@@ -79,22 +104,31 @@ export function initialDraft(facts: readonly CorrectionFact[], timezone: string)
 
 /**
  * The changes of a draft: every correctable fact with a value, converted to wire units. Empty
- * values are omitted; invalid ones are reported per field and leave no change.
+ * values are omitted; invalid ones are reported per field and leave no change. A value left as
+ * shown keeps the exact reported one, so rounding to miles never changes an untouched distance.
  */
 export function draftChanges(
   draft: CorrectionDraft,
   facts: readonly CorrectionFact[],
   timezone: string,
+  game: Game = "ets2",
 ): { changes: Changes; errors: Partial<Record<CorrectionField, CorrectionError>> } {
   const changes: Changes = {},
     errors: Partial<Record<CorrectionField, CorrectionError>> = {};
   for (const { field, reported } of facts) {
     const value = draft[field]?.trim();
     if (!value) continue;
-    const shift = places[field];
-    if (shift !== undefined) {
+    const unit = quantityUnit(field, game);
+    if (unit !== undefined) {
       const canonical = canonicalDecimal(value);
-      const wire = canonical === undefined ? undefined : decimalScale(canonical, shift);
+      const unchanged =
+        reported !== null && canonical !== undefined && canonical === shownValue(reported, unit);
+      const wire =
+        canonical === undefined
+          ? undefined
+          : unchanged
+            ? canonicalDecimal(reported)
+            : baseFromDisplay(canonical, unit);
       if (!wire || wire === "0" || wire.length > 64) errors[field] = "correctionNumber";
       else changes[field] = wire;
     } else if (isTimeField(field)) {

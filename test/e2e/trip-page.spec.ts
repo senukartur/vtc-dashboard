@@ -202,7 +202,7 @@ test(
     await expect(middle).toContainText("812 km · 8 h");
     await expect(middle).toContainText("Delivered");
     await expect(fact(route, "Distance")).toHaveText("812 km");
-    await expect(fact(route, "Revenue")).toHaveText("12,480 EUR");
+    await expect(fact(route, "Revenue")).toHaveText("€12,480");
     await expect(fact(route, "Cargo mass")).toHaveText("24.9 t");
     await expect(fact(route, "Damage")).toHaveText("0 %");
 

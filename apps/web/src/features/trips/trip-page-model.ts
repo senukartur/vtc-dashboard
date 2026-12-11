@@ -1,5 +1,13 @@
 // Pure view model of the trip page (VTC-146 blocks, VTC-158 layout). Reads contract fields only.
-import { decimalShift, formatDecimal, type Locale } from "../../shared/formatting.js";
+import {
+  decimalShift,
+  displayThousandths,
+  distanceUnit,
+  formatDecimal,
+  type Locale,
+  type QuantityUnit,
+  unitLabel,
+} from "../../shared/formatting.js";
 import { tripTranslations } from "./translations.js";
 import type { DTO } from "./transport.js";
 
@@ -517,27 +525,30 @@ function roundHalfUp(value: string, places: number): string {
 }
 
 /**
- * Metres to whole kilometres or kilograms to tenths of a tonne, half up, without passing through
- * Number. A positive value that rounds to zero reads as "less than" the smallest step; an exact
+ * Metres to whole kilometres or miles, or kilograms to tenths of a tonne, half up, without passing
+ * through Number. A positive value that rounds to zero reads as "less than" the smallest step; an exact
  * zero stays zero and unknown stays null.
  */
-export function roundedQuantity(value: string | null, unit: "km" | "t"): RoundedQuantity | null {
+export function roundedQuantity(value: string | null, unit: QuantityUnit): RoundedQuantity | null {
   if (value === null) return null;
-  const shifted = decimalShift(value, 3);
-  const rounded = roundHalfUp(shifted, unit === "km" ? 0 : 1);
-  if (rounded === "0" && /[1-9]/.test(shifted))
-    return { value: unit === "km" ? "1" : "0.1", lessThan: true };
+  const shifted = decimalShift(displayThousandths(value, unit), 3);
+  const rounded = roundHalfUp(shifted, unit === "t" ? 1 : 0);
+  if (rounded === "0" && /[1-9]/.test(decimalShift(value, 3)))
+    return { value: unit === "t" ? "0.1" : "1", lessThan: true };
   return { value: rounded, lessThan: false };
 }
 
-/** "251 km", "24,9 т" or "< 1 km" of an already rounded quantity. */
-export function formatRoundedQuantity(rounded: RoundedQuantity, unit: "km" | "t", locale: Locale) {
-  const name = unit === "km" ? (locale === "ru" ? "км" : "km") : locale === "ru" ? "т" : "t";
-  return `${rounded.lessThan ? "< " : ""}${formatDecimal(rounded.value, locale)} ${name}`;
+/** "251 km", "156 mi", "24,9 т" or "< 1 km" of an already rounded quantity. */
+export function formatRoundedQuantity(
+  rounded: RoundedQuantity,
+  unit: QuantityUnit,
+  locale: Locale,
+) {
+  return `${rounded.lessThan ? "< " : ""}${formatDecimal(rounded.value, locale)} ${unitLabel(unit, locale)}`;
 }
 
-/** Metres or kilograms as "251 km", "24,9 т" or "< 1 km"; null when unknown. */
-export function formatRounded(value: string | null, unit: "km" | "t", locale: Locale) {
+/** Metres or kilograms as "251 km", "156 mi", "24,9 т" or "< 1 km"; null when unknown. */
+export function formatRounded(value: string | null, unit: QuantityUnit, locale: Locale) {
   const rounded = roundedQuantity(value, unit);
   return rounded ? formatRoundedQuantity(rounded, unit, locale) : null;
 }
@@ -641,7 +652,7 @@ export function acceptedLine(view: DTO["TripView"] | undefined): AcceptedLine | 
     ? latestDecision(own.decisions.filter((decision) => decision.outcome === "accepted"))
     : null;
   return {
-    distance: roundedQuantity(summary.actualDistanceM, "km"),
+    distance: roundedQuantity(summary.actualDistanceM, distanceUnit(summary.game)),
     game: summary.game,
     actor: latest?.reviewer?.nickname ?? null,
     system: !!latest && !latest.reviewer,
