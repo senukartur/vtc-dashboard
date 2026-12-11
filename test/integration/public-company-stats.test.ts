@@ -203,6 +203,10 @@ test("I2: active memberships are counted and a missing timezone is unavailable, 
       acceptedTrips: 0,
       actualDistanceM: "0",
       games: [],
+      byGame: [
+        { game: "ets2", acceptedTrips: 0, actualDistanceM: "0" },
+        { game: "ats", acceptedTrips: 0, actualDistanceM: "0" },
+      ],
     },
   });
 });
@@ -317,7 +321,11 @@ test("I3: only accepted canonical trips in the current Moscow month count, match
       headers: { cookie: directorCookie },
     });
     expect(res.statusCode).toBe(200);
-    return res.json().data as { acceptedTrips: number; actualDistanceM: string };
+    return res.json().data as {
+      acceptedTrips: number;
+      actualDistanceM: string;
+      byGame: { game: string; acceptedTrips: number; actualDistanceM: string }[];
+    };
   }
 
   statsNow = new Date("2026-10-15T12:00:00.000Z");
@@ -336,6 +344,10 @@ test("I3: only accepted canonical trips in the current Moscow month count, match
       acceptedTrips: 1,
       actualDistanceM: "100000.5",
       games: ["ets2"],
+      byGame: [
+        { game: "ets2", acceptedTrips: 1, actualDistanceM: "100000.5" },
+        { game: "ats", acceptedTrips: 0, actualDistanceM: "0" },
+      ],
     },
   });
   const octoberTotal = await companyTotal("2026-10-01", "2026-11-01");
@@ -355,10 +367,15 @@ test("I3: only accepted canonical trips in the current Moscow month count, match
     acceptedTrips: 4,
     actualDistanceM: "505600.2",
     games: ["ets2", "ats"],
+    byGame: [
+      { game: "ets2", acceptedTrips: 3, actualDistanceM: "355600.2" },
+      { game: "ats", acceptedTrips: 1, actualDistanceM: "150000" },
+    ],
   });
   const novemberTotal = await companyTotal("2026-11-01", "2026-12-01");
   expect(novemberTotal.acceptedTrips).toBe(november.json().data.currentMonth.acceptedTrips);
   expect(novemberTotal.actualDistanceM).toBe(november.json().data.currentMonth.actualDistanceM);
+  expect(novemberTotal.byGame).toEqual(november.json().data.currentMonth.byGame);
 
   statsNow = new Date("2027-01-15T12:00:00.000Z");
   const january = await get();
@@ -372,6 +389,10 @@ test("I3: only accepted canonical trips in the current Moscow month count, match
     acceptedTrips: 0,
     actualDistanceM: "0",
     games: [],
+    byGame: [
+      { game: "ets2", acceptedTrips: 0, actualDistanceM: "0" },
+      { game: "ats", acceptedTrips: 0, actualDistanceM: "0" },
+    ],
   });
   const januaryTotal = await companyTotal("2027-01-01", "2027-02-01");
   expect(januaryTotal.acceptedTrips).toBe(0);
@@ -451,8 +472,18 @@ test("I6: the month aggregate range-scans trip_analytics_reporting", async () =>
   // Mirrors the service statement (getPublicCompanyStats) for the November 2026 Moscow window.
   // Keep in sync with the Drizzle aggregate in apps/api/src/modules/analytics/service.ts.
   const [plan] = await control.query<RowDataPacket[]>(
-    "EXPLAIN SELECT count(*), coalesce(sum(truncate(actual_distance_m, 1)), 0), max(game = ?), max(game = ?) FROM trips WHERE decision = ? AND alias_of IS NULL AND reporting_at >= ? AND reporting_at < ?",
-    ["ets2", "ats", "accepted", "2026-10-31 21:00:00.000", "2026-11-30 21:00:00.000"],
+    "EXPLAIN SELECT count(*), coalesce(sum(truncate(actual_distance_m, 1)), 0), max(game = ?), max(game = ?), sum(game = ?), sum(case when game = ? then truncate(actual_distance_m, 1) end), sum(game = ?), sum(case when game = ? then truncate(actual_distance_m, 1) end) FROM trips WHERE decision = ? AND alias_of IS NULL AND reporting_at >= ? AND reporting_at < ?",
+    [
+      "ets2",
+      "ats",
+      "ets2",
+      "ets2",
+      "ats",
+      "ats",
+      "accepted",
+      "2026-10-31 21:00:00.000",
+      "2026-11-30 21:00:00.000",
+    ],
   );
   expect(plan).toHaveLength(1);
   expect(plan[0]?.table).toBe("trips");

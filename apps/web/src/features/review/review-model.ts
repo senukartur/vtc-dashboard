@@ -1,4 +1,4 @@
-import { formatQuantity, type Locale } from "../../shared/formatting.js";
+import { formatQuantity, type Locale, type QuantityUnit } from "../../shared/formatting.js";
 import { type DTO, revisionFields, type TripSource, tripSources } from "../trips/transport.js";
 import { formatRounded } from "../trips/trip-page-model.js";
 
@@ -363,7 +363,11 @@ export function decisionState({
  * A distance or mass rounded for review display ("363 km", "16,8 т"); unknown stays unavailable
  * and never reads as zero. Exact values remain in the revision history.
  */
-export function reviewQuantity(value: string | null | undefined, unit: "km" | "t", locale: Locale) {
+export function reviewQuantity(
+  value: string | null | undefined,
+  unit: QuantityUnit,
+  locale: Locale,
+) {
   return formatRounded(value ?? null, unit, locale) ?? formatQuantity(null, unit, locale);
 }
 

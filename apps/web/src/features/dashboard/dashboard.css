@@ -798,6 +798,12 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+.dashboard-page .dashboard-month-sub {
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
 .dashboard-page .dashboard-month-value .dashboard-skeleton {
   display: inline-block;
   width: 4em;

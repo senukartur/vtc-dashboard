@@ -4,13 +4,17 @@ import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Cell, Tooltip, XAxis } from "recharts";
 import {
   chartGeometry,
+  type DistanceUnit,
+  distanceUnit,
   formatDecimal,
   formatQuantity,
   formatUtc,
+  type Game,
   type Locale,
 } from "../../shared/formatting.js";
 import { isRateLimited, rateLimitSeconds } from "../../shared/rate-limit.js";
 import { ChartContainer } from "../../shared/ui/chart.js";
+import { GameDistanceSplit, MixedDistanceTip } from "../../shared/ui/game-split.js";
 import { Badge, Button, Card, Table } from "../../shared/ui/primitives.js";
 import { RateLimitNotice } from "../../shared/ui/rate-limit-notice.js";
 import { SegmentedControl } from "../../shared/ui/segmented-control.js";
@@ -105,9 +109,12 @@ export function KpiStrip({
   deltas,
   previousRange,
   locale,
+  game,
 }: {
   analytics: AnalyticsData | undefined;
   analyticsPending: boolean;
+  /** The filtered game; distances then use its unit, both games use kilometres. */
+  game?: Game | undefined;
   /** Each tile's comparison with the previous period (see `companyDeltas`). */
   deltas: KpiDeltas | undefined;
   /** The previous period, or null for all time (no comparison). */
@@ -116,11 +123,12 @@ export function KpiStrip({
 }) {
   const { t } = useTranslation("dashboard");
   const number = (value: number) => formatDecimal(String(value), locale);
-  const km = (value: string) => formatQuantity(value, "km", locale);
+  const unit = distanceUnit(game);
+  const km = (value: string) => formatQuantity(value, unit, locale);
   // Shown values come from the latest data; an absent value is unavailable, never zero.
   const split = analytics ? gameSplit(analytics) : null;
   const drivers = analytics ? activeDriversView(analytics) : null;
-  const average = analytics ? averageTripM(analytics) : null;
+  const average = analytics ? averageTripM(analytics, unit) : null;
   // Each game is one unit, so a narrow tile wraps the split at the separator only (two lines).
   const splitText = (ets2: string, ats: string) => (
     <>
@@ -131,16 +139,23 @@ export function KpiStrip({
   );
   const items: {
     key: keyof KpiDeltas;
-    label: string;
+    label: ReactNode;
     value: string | undefined;
     sub?: ReactNode;
   }[] = [
     {
       key: "distance",
-      label: t("metrics.totalDistance"),
+      label: split ? (
+        <>
+          {t("metrics.totalDistance")} <MixedDistanceTip locale={locale} />
+        </>
+      ) : (
+        t("metrics.totalDistance")
+      ),
       value: analytics ? km(analytics.actualDistanceM) : undefined,
       ...(split && {
-        sub: splitText(km(split.ets2.actualDistanceM), km(split.ats.actualDistanceM)),
+        // Each game in its own unit: kilometres in ETS2, miles in ATS.
+        sub: <GameDistanceSplit byGame={[split.ets2, split.ats]} locale={locale} />,
       }),
     },
     {
@@ -220,17 +235,19 @@ function ChartTooltip({
   active,
   point,
   locale,
+  unit,
 }: {
   active: boolean;
   point: { full: string; exactDistance: string; trips: number } | undefined;
   locale: Locale;
+  unit: DistanceUnit;
 }) {
   const { t } = useTranslation("dashboard");
   if (!active || !point) return null;
   return (
     <div className="dashboard-chart-tooltip">
       <strong>{point.full}</strong>
-      <span>{formatQuantity(point.exactDistance, "km", locale)}</span>
+      <span>{formatQuantity(point.exactDistance, unit, locale)}</span>
       <span>{t("chart.tooltipTrips", { trips: formatDecimal(String(point.trips), locale) })}</span>
     </div>
   );
@@ -247,10 +264,13 @@ export function ActualDistanceChart({
   showGranularity = true,
   failure,
   headingRef,
+  game,
 }: {
   analytics: ChartAnalytics | undefined;
   pending: boolean;
   locale: Locale;
+  /** The filtered game; distances then use its unit, both games use kilometres. */
+  game?: Game | undefined;
   displayTimezone: string;
   /** The card heading; the company chart keeps its default title. */
   title?: string;
@@ -324,6 +344,7 @@ export function ActualDistanceChart({
                   active={active}
                   point={payload?.[0]?.payload as (typeof points)[number] | undefined}
                   locale={locale}
+                  unit={distanceUnit(game)}
                 />
               )}
             />
@@ -341,7 +362,7 @@ export function ActualDistanceChart({
           {peak
             ? t("chart.peakSummary", {
                 date: peak.full,
-                distance: formatQuantity(peak.exactDistance, "km", locale),
+                distance: formatQuantity(peak.exactDistance, distanceUnit(game), locale),
               })
             : t("chart.tableHint")}
         </figcaption>
@@ -378,7 +399,9 @@ export function ActualDistanceChart({
                       </Badge>
                     )}
                   </th>
-                  <td className="dashboard-num">{formatQuantity(p.exactDistance, "km", locale)}</td>
+                  <td className="dashboard-num">
+                    {formatQuantity(p.exactDistance, distanceUnit(game), locale)}
+                  </td>
                   <td className="dashboard-num">{formatDecimal(String(p.trips), locale)}</td>
                 </tr>
               ))}
@@ -458,9 +481,12 @@ export function LeaderboardWidget({
   query,
   locale,
   self,
+  game,
 }: {
   query: QueryView<LeaderboardData>;
   locale: Locale;
+  /** The filtered game; distances then use its unit, both games use kilometres. */
+  game?: Game | undefined;
   /** The signed-in member, for marking the own row and the own place below the top ten. */
   self: { id: string; nickname: string } | undefined;
 }) {
@@ -536,7 +562,7 @@ export function LeaderboardWidget({
                 {formatDecimal(String(entry.acceptedTrips), locale)}
               </td>
               <td className="dashboard-num">
-                {formatQuantity(entry.actualDistanceM, "km", locale)}
+                {formatQuantity(entry.actualDistanceM, distanceUnit(game), locale)}
               </td>
             </tr>
           ))}
@@ -556,7 +582,7 @@ export function LeaderboardWidget({
                 {formatDecimal(String(offPage.acceptedTrips), locale)}
               </td>
               <td className="dashboard-num">
-                {formatQuantity(offPage.actualDistanceM, "km", locale)}
+                {formatQuantity(offPage.actualDistanceM, distanceUnit(game), locale)}
               </td>
             </tr>
           </tbody>
@@ -581,11 +607,13 @@ export function LeaderboardWidget({
 }
 
 function QualificationGame({
+  game,
   label,
   query,
   available,
   locale,
 }: {
+  game: Game;
   label: string;
   query: QueryView<ProgressData>;
   available: boolean;
@@ -629,9 +657,9 @@ function QualificationGame({
       {
         key: "distance",
         label: t("myQualification.distance"),
-        value: `${formatQuantity(progress.progress.distanceM, "km", locale)}${
+        value: `${formatQuantity(progress.progress.distanceM, distanceUnit(game), locale)}${
           conditions?.requiredDistanceM != null
-            ? ` / ${formatQuantity(conditions.requiredDistanceM, "km", locale)}`
+            ? ` / ${formatQuantity(conditions.requiredDistanceM, distanceUnit(game), locale)}`
             : ""
         }`,
         percent: progressPercent(
@@ -704,6 +732,7 @@ export function MyQualificationWidget({
       {games.map((game) => (
         <QualificationGame
           key={game}
+          game={game}
           label={game === "ets2" ? "ETS2" : "ATS"}
           query={game === "ets2" ? ets2Progress : atsProgress}
           available={available}

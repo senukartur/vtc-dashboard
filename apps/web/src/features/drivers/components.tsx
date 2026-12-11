@@ -8,13 +8,18 @@ import { CatalogNativeName } from "../../shared/catalog-selectors/CatalogNativeN
 import {
   chartGeometry,
   decimalShift,
+  displayThousandths,
+  distanceUnit,
   formatDecimal,
   formatQuantity,
   formatUtc,
   type Locale,
+  unitLabel,
 } from "../../shared/formatting.js";
+import { bothGames, mixedDistanceTip } from "../../shared/game-distance.js";
 import { rateLimitSeconds } from "../../shared/rate-limit.js";
 import { ChartContainer } from "../../shared/ui/chart.js";
+import { GameDistanceSplit } from "../../shared/ui/game-split.js";
 import { LabelBadge } from "../../shared/ui/label-badge.js";
 import { Badge, Button, Card, Table } from "../../shared/ui/primitives.js";
 import { RateLimitNotice } from "../../shared/ui/rate-limit-notice.js";
@@ -243,11 +248,23 @@ export function DriverKpis({
 }) {
   const { t } = useTranslation("drivers");
   const average = averageTripKm(lifetime);
-  const items: { key: string; label: ReactNode; value: ReactNode }[] = [
+  // The lifetime totals cover both games: kilometres, with each game in its own unit below.
+  const split = bothGames(lifetime?.byGame);
+  const items: { key: string; label: ReactNode; value: ReactNode; sub?: ReactNode }[] = [
     {
       key: "total",
-      label: t("kpi.total"),
+      label: split ? (
+        <>
+          {t("kpi.total")}
+          <InfoHint label={mixedDistanceTip(locale).label}>
+            {mixedDistanceTip(locale).text}
+          </InfoHint>
+        </>
+      ) : (
+        t("kpi.total")
+      ),
       value: formatQuantity(lifetime?.actualDistanceM ?? null, "km", locale),
+      sub: split && <GameDistanceSplit byGame={split} locale={locale} />,
     },
     {
       key: "trips",
@@ -291,6 +308,7 @@ export function DriverKpis({
             <dt>{item.label}</dt>
             <dd>
               <span className="driver-kpi-value">{item.value}</span>
+              {item.sub && <span className="driver-kpi-sub">{item.sub}</span>}
             </dd>
           </div>
         ))}
@@ -299,9 +317,18 @@ export function DriverKpis({
   );
 }
 
-function ProgressRows({ item, locale }: { item: MemberQualification; locale: Locale }) {
+function ProgressRows({
+  item,
+  game,
+  locale,
+}: {
+  item: MemberQualification;
+  game: Game;
+  locale: Locale;
+}) {
   const { t } = useTranslation("drivers");
   const { progress, conditions } = item;
+  const unit = distanceUnit(game);
   const requiredTrips = conditions?.requiredTrips ?? null;
   const requiredDistanceM = conditions?.requiredDistanceM ?? null;
   const rows = [
@@ -322,8 +349,8 @@ function ProgressRows({ item, locale }: { item: MemberQualification; locale: Loc
       label: t("qualification.distance"),
       value:
         requiredDistanceM === null
-          ? formatQuantity(progress.distanceM, "km", locale)
-          : `${formatDecimal(decimalShift(progress.distanceM, 3), locale)} / ${formatQuantity(requiredDistanceM, "km", locale)}`,
+          ? formatQuantity(progress.distanceM, unit, locale)
+          : `${formatDecimal(decimalShift(displayThousandths(progress.distanceM, unit), 3), locale)} / ${formatQuantity(requiredDistanceM, unit, locale)}`,
       percent: progressPercent(progress.distanceM, requiredDistanceM),
     },
   ];
@@ -392,7 +419,7 @@ export function QualificationCard({
     !qualifications.data && qualifications.isError ? failureView(qualifications.error) : null;
 
   let body: ReactNode;
-  if (item) body = <ProgressRows item={item} locale={locale} />;
+  if (item) body = <ProgressRows item={item} game={game} locale={locale} />;
   else if (qualifications.data || failure)
     body = <p className="driver-muted">{t("qualification.progressUnavailable")}</p>;
   else body = <p className="driver-muted">{t("qualification.progressLoading")}</p>;
@@ -605,7 +632,9 @@ export function DriverTrips({
                   </td>
                   <td className="driver-num driver-trip-distance">
                     <CellLabel>{t("trips.distance")}</CellLabel>
-                    <span>{formatQuantity(trip.actualDistanceM, "km", locale)}</span>
+                    <span>
+                      {formatQuantity(trip.actualDistanceM, distanceUnit(trip.game), locale)}
+                    </span>
                   </td>
                 </tr>
               );
@@ -646,10 +675,13 @@ type ChartView = "chart" | "table";
 export function DistanceByMonth({
   query,
   locale,
+  game,
   onRetry,
 }: {
   query: QueryView<Analytics>;
   locale: Locale;
+  /** The filtered game; distances then use its unit, both games use kilometres. */
+  game?: Game | undefined;
   onRetry: () => void;
 }) {
   const { t } = useTranslation("drivers");
@@ -739,7 +771,7 @@ export function DistanceByMonth({
           {peak &&
             t("chart.peak", {
               month: monthLabel(peak.date, locale, "long"),
-              distance: formatQuantity(peak.exactDistance, "km", locale),
+              distance: formatQuantity(peak.exactDistance, distanceUnit(game), locale),
             })}
         </figcaption>
       </figure>
@@ -768,7 +800,9 @@ export function DistanceByMonth({
               {points.map((p) => (
                 <tr key={p.date}>
                   <th scope="row">{monthLabel(p.date, locale, "long")}</th>
-                  <td className="driver-num">{formatQuantity(p.exactDistance, "km", locale)}</td>
+                  <td className="driver-num">
+                    {formatQuantity(p.exactDistance, distanceUnit(game), locale)}
+                  </td>
                   <td className="driver-num">{formatDecimal(String(p.trips), locale)}</td>
                 </tr>
               ))}
@@ -796,7 +830,7 @@ export function DistanceByMonth({
         />
       </div>
       <div className="driver-meta">
-        <span>{t("chart.unit")}</span>
+        <span>{t("chart.unit", { unit: unitLabel(distanceUnit(game), locale) })}</span>
         {!failure && (
           <span>
             {t("chart.reportingTz")}:{" "}

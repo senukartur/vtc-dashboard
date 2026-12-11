@@ -5,8 +5,15 @@ import { ChevronRight } from "lucide-react";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { formatDecimal, formatQuantity, type Locale } from "../../shared/formatting.js";
+import {
+  type DistanceUnit,
+  formatDecimal,
+  formatQuantity,
+  type Locale,
+} from "../../shared/formatting.js";
+import { bothGames } from "../../shared/game-distance.js";
 import { isRateLimited, rateLimitSeconds } from "../../shared/rate-limit.js";
+import { GameDistanceSplit, MixedDistanceTip } from "../../shared/ui/game-split.js";
 import { Button, Card } from "../../shared/ui/primitives.js";
 import { RateLimitNotice } from "../../shared/ui/rate-limit-notice.js";
 import { KeepFocusButton } from "../events/components.js";
@@ -25,13 +32,14 @@ function monthDeltaText(
   range: CalendarRange,
   locale: Locale,
   t: TFunction<"dashboard">,
+  unit: DistanceUnit,
 ) {
   const period = inclusiveRangeLabel(range, locale, "long");
   if (line.kind === "unavailable") return t("personal.unavailable");
   if (line.kind === "noBaseline") return t("personal.noBaseline", { range: period });
   if (line.kind === "same") return t("personal.same", { range: period });
   return t(line.kind === "up" ? "personal.more" : "personal.less", {
-    distance: formatQuantity(line.difference, "km", locale),
+    distance: formatQuantity(line.difference, unit, locale),
     range: period,
   });
 }
@@ -48,6 +56,7 @@ export function MyMonthCard({
   place,
   month,
   locale,
+  unit = "km",
   onRetry,
 }: {
   query: QueryView<MemberAnalytics>;
@@ -57,6 +66,8 @@ export function MyMonthCard({
   /** The month name in the interface language ("ноябрь", "November"). */
   month: string | undefined;
   locale: Locale;
+  /** The filtered game's distance unit; both games use kilometres. */
+  unit?: DistanceUnit;
   /** The page Retry: rereads a failed timezone first, then the month reads. */
   onRetry: () => void;
 }) {
@@ -67,6 +78,8 @@ export function MyMonthCard({
   const data = query.data;
   const failed = !data && (query.isError || retrying);
   const number = (value: number) => formatDecimal(String(value), locale);
+  // The month over both games: kilometres, with each game in its own unit below.
+  const split = data && unit === "km" ? bothGames(data.byGame) : null;
 
   const placeValue =
     place.kind === "ranked"
@@ -110,10 +123,23 @@ export function MyMonthCard({
         {!failed && (
           <>
             <div>
-              <dt>{t("personal.distance")}</dt>
+              <dt>
+                {t("personal.distance")}
+                {split && (
+                  <>
+                    {" "}
+                    <MixedDistanceTip locale={locale} />
+                  </>
+                )}
+              </dt>
               <dd className="dashboard-month-value">
-                {data ? formatQuantity(data.actualDistanceM, "km", locale) : <Skeleton />}
+                {data ? formatQuantity(data.actualDistanceM, unit, locale) : <Skeleton />}
               </dd>
+              {split && (
+                <dd className="dashboard-month-sub">
+                  <GameDistanceSplit byGame={split} locale={locale} />
+                </dd>
+              )}
             </div>
             <div>
               <dt>{t("personal.trips")}</dt>
@@ -137,7 +163,7 @@ export function MyMonthCard({
         previousRange &&
         (data && delta !== null && delta !== "pending" ? (
           <p className={`dashboard-month-delta dashboard-delta-${delta.kind}`}>
-            {monthDeltaText(delta, previousRange, locale, t)}
+            {monthDeltaText(delta, previousRange, locale, t, unit)}
           </p>
         ) : (
           <p className="dashboard-month-delta dashboard-kpi-delta-reserve" aria-hidden="true" />

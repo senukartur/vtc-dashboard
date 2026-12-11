@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useSession } from "../../app/Session.js";
-import { formatQuantity } from "../../shared/formatting.js";
+import { distanceUnit, formatQuantity } from "../../shared/formatting.js";
 import { DataTable, type DataTableColumn } from "../../shared/ui/DataTable.js";
 import {
   Dialog,
@@ -133,7 +133,7 @@ function LevelView({ levelId }: { levelId: string }) {
               <p>{t("limitsTip3")}</p>
             </InfoTip>
           </div>
-          <LimitList limits={level.limits} />
+          <LimitList limits={level.limits} game={level.game} />
         </Card>
         <Card className="stack">
           {level.nextLevel ? (
@@ -151,7 +151,13 @@ function LevelView({ levelId }: { levelId: string }) {
                   {level.conditions.requiredDistanceM !== null && (
                     <div>
                       <dt>{t("distanceOnLevel")}</dt>
-                      <dd>{formatQuantity(level.conditions.requiredDistanceM, "km", locale)}</dd>
+                      <dd>
+                        {formatQuantity(
+                          level.conditions.requiredDistanceM,
+                          distanceUnit(level.game),
+                          locale,
+                        )}
+                      </dd>
                     </div>
                   )}
                   {level.conditions.requiredDistanceM !== null &&
@@ -181,15 +187,17 @@ function LevelView({ levelId }: { levelId: string }) {
             <div className="stack">
               <h3>{t("myProgress")}</h3>
               {level.nextLevel && hasConditions(own.conditions) ? (
-                progressRows(t, own.progress, own.conditions, locale).map((row) => (
-                  <ProgressRow
-                    key={row.key}
-                    label={row.label}
-                    value={row.value}
-                    required={row.required}
-                    text={row.text}
-                  />
-                ))
+                progressRows(t, own.progress, own.conditions, locale, distanceUnit(level.game)).map(
+                  (row) => (
+                    <ProgressRow
+                      key={row.key}
+                      label={row.label}
+                      value={row.value}
+                      required={row.required}
+                      text={row.text}
+                    />
+                  ),
+                )
               ) : (
                 <p className="qualification-muted">
                   {t(level.nextLevel ? "progressNone" : "progressTop")}
@@ -201,7 +209,7 @@ function LevelView({ levelId }: { levelId: string }) {
       </div>
       {level.mine && !own && !level.canManage && <MineCard mine={level.mine} game={level.game} />}
       <Drivers level={level} onChange={level.canManage ? setTarget : undefined} />
-      {level.canManage && level.history && <History entries={level.history} />}
+      {level.canManage && level.history && <History entries={level.history} game={level.game} />}
       {level.canManage && (
         <ChangeDialog
           driver={target}
@@ -272,7 +280,7 @@ function Drivers({
       id: "distance",
       header: t("colDistance"),
       align: "end",
-      cell: (driver) => formatQuantity(driver.credited.distanceM, "km", locale),
+      cell: (driver) => formatQuantity(driver.credited.distanceM, distanceUnit(level.game), locale),
     },
     { id: "trips", header: t("colTrips"), align: "end", cell: (driver) => driver.credited.trips },
     {
@@ -322,7 +330,13 @@ function Drivers({
     </Card>
   );
 }
-function History({ entries }: { entries: DTO["QualificationLevelHistoryEntry"][] }) {
+function History({
+  entries,
+  game,
+}: {
+  entries: DTO["QualificationLevelHistoryEntry"][];
+  game: Game;
+}) {
   const { t } = useTranslation("qualifications"),
     locale = useLocale(),
     headingId = useId();
@@ -367,7 +381,7 @@ function History({ entries }: { entries: DTO["QualificationLevelHistoryEntry"][]
                   · {entry.actor ? entry.actor.displayName : t("system")}
                 </span>
                 {entry.operation !== "created" && entry.operation !== "removed" && (
-                  <HistoryDiff lines={historyDiffs(t, entry.values, locale)} />
+                  <HistoryDiff lines={historyDiffs(t, entry.values, locale, distanceUnit(game))} />
                 )}
               </div>
             </li>

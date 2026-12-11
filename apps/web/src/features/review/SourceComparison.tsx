@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { distanceUnit, type QuantityUnit } from "../../shared/formatting.js";
 import { DataTable, type DataTableColumn } from "../../shared/ui/DataTable.js";
 import { formatDamage } from "../manual-reports/model.js";
 import { RecordedTelemetryFields } from "../trips/components.js";
-import { formatRounded } from "../trips/trip-page-model.js";
 import { type DTO, revisionFields } from "../trips/transport.js";
+import { formatRounded } from "../trips/trip-page-model.js";
 import { EntityLabel, ReviewSection } from "./decision-parts.js";
 import { reviewQuantity } from "./review-model.js";
 
@@ -23,7 +24,7 @@ export function SourceComparison({
   const locale = i18n.resolvedLanguage === "en" ? "en" : "ru";
   const fields = manual ? revisionFields(manual) : null;
   // Sources are compared as displayed: rounding noise between them is no difference.
-  const quantity = (value: string | null | undefined, unit: "km" | "t") => ({
+  const quantity = (value: string | null | undefined, unit: QuantityUnit) => ({
     comparable: value == null ? null : (formatRounded(value, unit, "en") ?? null),
     text: reviewQuantity(value, unit, locale),
   });
@@ -85,8 +86,8 @@ export function SourceComparison({
   const rows: ComparisonRow[] = [
     [
       "actualDistanceDisplay",
-      quantity(fields?.actualDistanceM, "km"),
-      quantity(telemetry?.actualDistanceM, "km"),
+      quantity(fields?.actualDistanceM, distanceUnit(game)),
+      quantity(telemetry?.actualDistanceM, distanceUnit(game)),
     ],
     ["cargo", manualLabel(fields?.cargo, "cargo"), label(telemetry?.cargo?.entityId, "cargo")],
     ["cargoMassDisplay", quantity(fields?.cargoMassKg, "t"), quantity(telemetry?.cargoMassKg, "t")],

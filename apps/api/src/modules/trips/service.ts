@@ -148,7 +148,7 @@ function tripCount(value: number | string) {
 function lifetimeTotals(
   accepted: number | string,
   distance: string | null,
-): S["LifetimeTripTotals"] {
+): { acceptedTrips: number; actualDistanceM: string } {
   if (
     distance !== null &&
     (typeof distance !== "string" || !/^(0|[1-9]\d*)(\.\d+)?$/.test(distance))
@@ -159,6 +159,33 @@ function lifetimeTotals(
     : (distance ?? "0");
   return { acceptedTrips: tripCount(accepted), actualDistanceM };
 }
+
+type GameLifetimeRow = {
+  ets2Accepted: number | string;
+  ets2Distance: string | null;
+  atsAccepted: number | string;
+  atsDistance: string | null;
+};
+/** Accepted trip and distance sums per game; the totals stay the exact sum of both. */
+function lifetimeByGame(
+  accepted: number | string,
+  distance: string | null,
+  row: GameLifetimeRow,
+  game?: "ets2" | "ats",
+): S["LifetimeTripTotals"] {
+  const ets2 = { game: "ets2" as const, ...lifetimeTotals(row.ets2Accepted, row.ets2Distance) };
+  const ats = { game: "ats" as const, ...lifetimeTotals(row.atsAccepted, row.atsDistance) };
+  return {
+    ...lifetimeTotals(accepted, distance),
+    byGame: game === "ets2" ? [ets2] : game === "ats" ? [ats] : [ets2, ats],
+  };
+}
+const acceptedIn = (game: "ets2" | "ats") =>
+  sql<string>`COALESCE(SUM(${trips.decision} = 'accepted' AND ${trips.game} = ${game}),0)`;
+const acceptedDistanceIn = (game: "ets2" | "ats") =>
+  sql<
+    string | null
+  >`SUM(CASE WHEN ${trips.decision} = 'accepted' AND ${trips.game} = ${game} THEN ${trips.actualDistanceM} END)`;
 
 function provenTrailers(chain: NormalizedTripEvidence["trailers"]) {
   return chain.complete && chain.items.every((item) => item.status === "known");
@@ -1526,6 +1553,10 @@ export function createTrips(
         .select({
           accepted: sql<string>`COUNT(*)`,
           distance: sql<string | null>`SUM(${trips.actualDistanceM})`,
+          ets2Accepted: acceptedIn("ets2"),
+          ets2Distance: acceptedDistanceIn("ets2"),
+          atsAccepted: acceptedIn("ats"),
+          atsDistance: acceptedDistanceIn("ats"),
         })
         .from(trips)
         .where(
@@ -1536,7 +1567,7 @@ export function createTrips(
           ),
         );
       if (!row) throw new Error("TRIP_LIFETIME_TOTALS_MISSING");
-      return lifetimeTotals(row.accepted, row.distance);
+      return lifetimeByGame(row.accepted, row.distance, row);
     },
     async status(actor: Actor, game?: "ets2" | "ats"): Promise<S["OwnTripStatusSummary"]> {
       return run(async (tx) => {
@@ -1552,6 +1583,10 @@ export function createTrips(
             acceptedDistance: sql<
               string | null
             >`SUM(CASE WHEN ${trips.decision} = 'accepted' THEN ${trips.actualDistanceM} END)`,
+            ets2Accepted: acceptedIn("ets2"),
+            ets2Distance: acceptedDistanceIn("ets2"),
+            atsAccepted: acceptedIn("ats"),
+            atsDistance: acceptedDistanceIn("ats"),
           })
           .from(trips)
           .where(
@@ -1562,7 +1597,7 @@ export function createTrips(
             ),
           );
         if (!row) throw new Error("TRIP_STATUS_MISSING");
-        const totals = lifetimeTotals(row.accepted, row.acceptedDistance);
+        const totals = lifetimeByGame(row.accepted, row.acceptedDistance, row, game);
         return {
           counts: {
             unassessed: tripCount(row.unassessed),

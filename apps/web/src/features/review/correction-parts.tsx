@@ -4,6 +4,7 @@ import { DataTable } from "../../shared/ui/DataTable.js";
 import { Badge } from "../../shared/ui/primitives.js";
 import {
   type CorrectionField,
+  correctionFieldKey,
   correctionFields,
   proposedChanges,
 } from "../trips/correction-model.js";
@@ -54,7 +55,7 @@ export function CorrectionComparison({ trip, mode }: { trip: ReviewTrip; mode: P
               header: t("correctionField"),
               rowHeader: true,
               cardLabel: false,
-              cell: (field) => t(`correctField_${field}`),
+              cell: (field) => t(correctionFieldKey(field, trip.summary.game)),
             },
             {
               id: "current",

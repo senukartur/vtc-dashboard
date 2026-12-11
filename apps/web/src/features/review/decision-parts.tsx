@@ -11,7 +11,12 @@ import {
   listOfKind,
 } from "../../shared/catalog-selectors/contracts.js";
 import { useCatalogQuery } from "../../shared/catalog-selectors/queries.js";
-import { accountTimeZone, formatQuantity, formatUtc } from "../../shared/formatting.js";
+import {
+  accountTimeZone,
+  distanceUnit,
+  formatQuantity,
+  formatUtc,
+} from "../../shared/formatting.js";
 import {
   Dialog,
   DialogClose,
@@ -203,8 +208,8 @@ export function TripFacts({
           ))
         : t("unknown"),
     ],
-    ["actualDistanceDisplay", reviewQuantity(facts.actualDistanceM, "km", locale)],
-    ["plannedDistanceM", reviewQuantity(facts.plannedDistanceM, "km", locale)],
+    ["actualDistanceDisplay", reviewQuantity(facts.actualDistanceM, distanceUnit(game), locale)],
+    ["plannedDistanceM", reviewQuantity(facts.plannedDistanceM, distanceUnit(game), locale)],
     ["actualStartAt", formatUtc(facts.actualStartAt, locale, timezone)],
     ["actualCompletedAt", formatUtc(facts.actualCompletedAt, locale, timezone)],
   ];
@@ -258,7 +263,7 @@ function FieldValue({
   if (field === "cargoMassKg" && typeof value === "string")
     return formatQuantity(value, "t", locale);
   if (field === "actualDistanceM" && typeof value === "string")
-    return formatQuantity(value, "km", locale);
+    return formatQuantity(value, distanceUnit(game), locale);
   if (field === "eventId")
     return typeof value === "string" ? <code className="review-break">{value}</code> : t("noEvent");
   if (field === "comment")
@@ -456,10 +461,16 @@ export function EvidenceList({ evidence }: { evidence: DTO["Evidence"][] }) {
 }
 
 /** The five level limits applied to the reviewed fact: the decision snapshot or a live check. */
-export function ReviewQualificationCheck({ check }: { check: DTO["QualificationCheck"] }) {
+export function ReviewQualificationCheck({
+  check,
+  game,
+}: {
+  check: DTO["QualificationCheck"];
+  game: Game;
+}) {
   return (
     <section className="review-section review-qualification">
-      <QualificationCheckList check={check} headingLevel={3} />
+      <QualificationCheckList check={check} game={game} headingLevel={3} />
     </section>
   );
 }
@@ -526,13 +537,21 @@ export function ReviewHistory({
   );
 }
 
-function LimitList({ id, rules }: { id?: string; rules: DTO["QualificationRuleCheck"][] }) {
+function LimitList({
+  id,
+  rules,
+  game,
+}: {
+  id?: string;
+  rules: DTO["QualificationRuleCheck"][];
+  game: Game;
+}) {
   const { t } = useTranslation("qualifications"),
     locale = useLocale();
   return (
     <ul id={id} className="review-limits">
       {rules.map((rule) => {
-        const text = ruleTexts(t, rule, locale);
+        const text = ruleTexts(t, rule, locale, distanceUnit(game));
         return (
           <li key={rule.rule}>
             {text.label}: {t("observed", { value: text.observed })} ·{" "}
@@ -551,8 +570,10 @@ function LimitList({ id, rules }: { id?: string; rules: DTO["QualificationRuleCh
 function AcceptConfirmation({
   confirmation,
   distanceKey,
+  game,
 }: {
   confirmation: DTO["ReviewAcceptanceConfirmation"];
+  game: Game;
   distanceKey: ReturnType<typeof confirmationDistanceKey>;
 }) {
   const { t } = useTranslation("trips"),
@@ -574,7 +595,7 @@ function AcceptConfirmation({
       </ul>
       <p data-credited>
         {t(distanceKey, {
-          distance: reviewQuantity(confirmation.creditedDistanceM, "km", locale),
+          distance: reviewQuantity(confirmation.creditedDistanceM, distanceUnit(game), locale),
         })}
       </p>
       <dl className="review-facts">
@@ -751,7 +772,11 @@ export function DecisionForm({
         </p>
       )}
       {confirms && (
-        <AcceptConfirmation confirmation={confirms} distanceKey={confirmationDistanceKey(review)} />
+        <AcceptConfirmation
+          confirmation={confirms}
+          distanceKey={confirmationDistanceKey(review)}
+          game={review.trip.summary.game}
+        />
       )}
       <fieldset className="review-choice" aria-labelledby={headingId} data-choices={choices.length}>
         {choices.map((value) => {
@@ -858,7 +883,7 @@ export function DecisionForm({
             <TriangleAlert size={14} strokeWidth={1.8} aria-hidden="true" />
             {t("overTitle")}
           </legend>
-          <LimitList id={limitsId} rules={state.exceeded} />
+          <LimitList id={limitsId} rules={state.exceeded} game={review.trip.summary.game} />
           <p className="review-muted">{t("overHelp")}</p>
           <label className="review-check-option">
             <input
@@ -934,7 +959,7 @@ export function DecisionForm({
                 <p>
                   <strong>{t("overLimitsMarker")}</strong>
                 </p>
-                <LimitList rules={state.exceeded} />
+                <LimitList rules={state.exceeded} game={review.trip.summary.game} />
               </>
             )}
             <p className="review-multiline">{reason}</p>

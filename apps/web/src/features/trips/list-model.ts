@@ -1,19 +1,48 @@
 import type { operations } from "@vtc/contracts";
+import {
+  baseFromDisplay,
+  type DistanceUnit,
+  decimalShift,
+  displayThousandths,
+  distanceUnit,
+  formatGameMoney,
+  formatQuantity,
+  type Game,
+  gameCurrency,
+  type Locale,
+} from "../../shared/formatting.js";
+import { bothGames, gameDistanceText } from "../../shared/game-distance.js";
 import { computePeriodDates, periods } from "../dashboard/model.js";
 import { type DTO, tripFilters, validId } from "./transport.js";
-import { decimalShift, formatDecimal, type Locale } from "../../shared/formatting.js";
 
-/** Display-only rounding to whole kilometres; exact stored metres remain unchanged. */
-export function roundedTripDistanceM(value: string | null): string | null {
+/** Display-only rounding to whole kilometres or miles; exact stored metres remain unchanged. */
+export function roundedTripDistanceM(
+  value: string | null,
+  unit: DistanceUnit = "km",
+): string | null {
   if (value === null) return null;
-  const [whole = "0", fraction = ""] = decimalShift(value, 3).split(".");
-  return ((BigInt(whole) + (fraction[0] && fraction[0] >= "5" ? 1n : 0n)) * 1000n).toString();
+  const [whole = "0", fraction = ""] = decimalShift(displayThousandths(value, unit), 3).split(".");
+  const rounded = BigInt(whole) + (fraction[0] && fraction[0] >= "5" ? 1n : 0n);
+  return baseFromDisplay(rounded.toString(), unit);
 }
 
-export function formatTripRevenue(amount: string, locale: Locale): string {
-  return amount.startsWith("-")
-    ? `−${formatDecimal(amount.slice(1), locale)}`
-    : formatDecimal(amount, locale);
+/**
+ * Lifetime accepted distance: kilometres with each game in its own unit, "12 345 km (ETS2 12 000
+ * km · ATS 214 mi)", while both games count; one game's total alone reads in that game's unit.
+ */
+export function lifetimeDistance(totals: DTO["LifetimeTripTotals"], locale: Locale): string {
+  const split = bothGames(totals.byGame);
+  const only = totals.byGame?.length === 1 ? totals.byGame[0] : undefined;
+  if (only) return formatQuantity(only.actualDistanceM, distanceUnit(only.game), locale);
+  const total = formatQuantity(totals.actualDistanceM, "km", locale);
+  return split
+    ? `${total} (${split.map((item) => gameDistanceText(item, locale)).join(" · ")})`
+    : total;
+}
+
+/** Trip revenue in the currency the telemetry reported, else the game's own: euros or dollars. */
+export function formatTripRevenue(revenue: DTO["TripRevenue"], game: Game, locale: Locale): string {
+  return formatGameMoney(revenue.amount, revenue.currency ?? gameCurrency(game), locale);
 }
 
 type ListQuery = NonNullable<operations["listTrips"]["parameters"]["query"]>;

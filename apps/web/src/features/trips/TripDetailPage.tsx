@@ -148,6 +148,7 @@ export function TripDetailPage({ review = false }: { review?: boolean }) {
               fields={
                 own && !reportId ? correctableFacts(own.correction).map((fact) => fact.field) : []
               }
+              game={summary.game}
               correctionPending={!!own?.pendingProposalId}
             />
           )}
@@ -167,7 +168,7 @@ export function TripDetailPage({ review = false }: { review?: boolean }) {
           )}
           {own && (
             <div className="trip-detail-grid">
-              <TripQualificationCheck check={own.qualificationCheck} />
+              <TripQualificationCheck check={own.qualificationCheck} game={summary.game} />
               <TripHistory view={own} proposals={proposalItems} />
             </div>
           )}
@@ -213,7 +214,7 @@ function StaffBlock({ view }: { view: DTO["TripPrivate"] }) {
       </summary>
       {open && (
         <div className="stack trip-staff-body">
-          <TripSources sources={view.sources} />
+          <TripSources sources={view.sources} game={view.summary.game} />
           <TripTechnicalDetails view={view} />
           <Card>
             <details open={history} onToggle={(e) => setHistory(e.currentTarget.open)}>

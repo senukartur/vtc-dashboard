@@ -323,33 +323,53 @@ test("composed profiles and own trip status expose exact accepted lifetime total
       return response.json().data;
     };
     const exactDistance = "100000000000000000000.000000000000000001";
+    const ets2 = { game: "ets2", acceptedTrips: 2, actualDistanceM: exactDistance };
+    const ats = { game: "ats", acceptedTrips: 2, actualDistanceM: "0" };
     expect((await status("ets2")).lifetimeTotals).toEqual({
       acceptedTrips: 2,
       actualDistanceM: exactDistance,
+      byGame: [ets2],
     });
     expect((await status("ats")).lifetimeTotals).toEqual({
       acceptedTrips: 2,
       actualDistanceM: "0",
+      byGame: [ats],
     });
     expect((await status()).lifetimeTotals).toEqual({
       acceptedTrips: 4,
       actualDistanceM: exactDistance,
+      byGame: [ets2, ats],
     });
     const profile = await get(`/api/v1/members/${driver1Id}`, directorCookie);
     expect(profile.statusCode).toBe(200);
     expect(profile.json().data.lifetimeTotals).toEqual({
       acceptedTrips: 4,
       actualDistanceM: exactDistance,
+      byGame: [ets2, ats],
     });
     const former = await get(`/api/v1/members/${formerDriverId}`);
     expect(former.statusCode).toBe(200);
     expect(former.json().data).toMatchObject({
       member: { formerMember: true },
-      lifetimeTotals: { acceptedTrips: 2, actualDistanceM: "10.001000000000000001" },
+      lifetimeTotals: {
+        acceptedTrips: 2,
+        actualDistanceM: "10.001000000000000001",
+        byGame: [
+          { game: "ets2", acceptedTrips: 1, actualDistanceM: "10.001" },
+          { game: "ats", acceptedTrips: 1, actualDistanceM: "0.000000000000000001" },
+        ],
+      },
     });
     const empty = await get(`/api/v1/members/${driver2Id}`);
     expect(empty.statusCode).toBe(200);
-    expect(empty.json().data.lifetimeTotals).toEqual({ acceptedTrips: 0, actualDistanceM: "0" });
+    expect(empty.json().data.lifetimeTotals).toEqual({
+      acceptedTrips: 0,
+      actualDistanceM: "0",
+      byGame: [
+        { game: "ets2", acceptedTrips: 0, actualDistanceM: "0" },
+        { game: "ats", acceptedTrips: 0, actualDistanceM: "0" },
+      ],
+    });
     expect((await enabled.inject({ url: `/api/v1/members/${formerDriverId}` })).statusCode).toBe(
       401,
     );

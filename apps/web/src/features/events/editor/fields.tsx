@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { baseFromDisplay, decimalShift, displayThousandths } from "../../../shared/formatting.js";
 import { isIsoDate } from "../../../shared/ui/date-time.js";
 import { DateField, TimeField } from "../../../shared/ui/date-time-field.js";
 import { Button, Input, Label, Select } from "../../../shared/ui/primitives.js";
@@ -445,30 +446,55 @@ export function shiftMass(value: string, places: -3 | 3) {
   return decimals ? `${integer}.${decimals}` : integer;
 }
 
+/**
+ * Stored event kilometres as the miles an ATS form shows (thousandths, half up), or entered miles
+ * as exact kilometres. Text that is not a decimal number passes through for validation.
+ */
+export function shiftMiles(value: string, to: "mi" | "km") {
+  const match = /^(\d+)(?:[.,](\d*))?$/.exec(value.trim());
+  if (!match) return value;
+  const whole = (match[1] ?? "0").replace(/^0+(?=\d)/, "");
+  const canonical = match[2] ? `${whole}.${match[2]}` : whole;
+  return to === "km"
+    ? decimalShift(baseFromDisplay(canonical, "mi"), 3)
+    : decimalShift(displayThousandths(baseFromDisplay(canonical, "km"), "mi"), 3);
+}
+
 export function EditorDecimal({
   base,
   name,
   value,
   error,
+  miles = false,
   onChange,
 }: {
   base: string;
   name: "distanceKm" | "prescribedMassKg";
   value: string;
   error: EditorErrors[FieldName];
+  /** An ATS distance: shown and entered in miles, stored in kilometres. */
+  miles?: boolean;
   onChange: (value: string) => void;
 }) {
   const { text } = useEditorText();
   const tonnes = name === "prescribedMassKg";
-  const [edit, setEdit] = useState<{ kilos: string; tonnes: string } | null>(null);
-  const display = tonnes ? (edit?.kilos === value ? edit.tonnes : shiftMass(value, -3)) : value;
+  const converted = tonnes || miles;
+  // The typed text stays as entered while the stored value is its conversion.
+  const [edit, setEdit] = useState<{ stored: string; shown: string } | null>(null);
+  const display = !converted
+    ? value
+    : edit?.stored === value
+      ? edit.shown
+      : tonnes
+        ? shiftMass(value, -3)
+        : shiftMiles(value, "mi");
 
   return (
     <EditorField base={base} name={name} error={error}>
       {(id, errorId) => (
         <>
           <Label htmlFor={id}>
-            {tonnes ? text.mass : text[name]}{" "}
+            {tonnes ? text.mass : miles ? text.distanceMi : text[name]}{" "}
             {!tonnes && <span className="muted">· {text.optional}</span>}
           </Label>
           <div className={tonnes ? "event-editor-unit" : undefined}>
@@ -481,9 +507,9 @@ export function EditorDecimal({
               aria-describedby={errorId}
               onChange={(event) => {
                 const next = event.target.value;
-                const kilos = tonnes ? shiftMass(next, 3) : next;
-                if (tonnes) setEdit({ kilos, tonnes: next });
-                onChange(kilos);
+                const stored = tonnes ? shiftMass(next, 3) : miles ? shiftMiles(next, "km") : next;
+                if (converted) setEdit({ stored, shown: next });
+                onChange(stored);
               }}
             />
             {tonnes && <span aria-hidden="true">{text.tonnes}</span>}

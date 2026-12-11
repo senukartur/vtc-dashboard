@@ -35,6 +35,18 @@
             "games": [
               "ets2",
               "ats"
+            ],
+            "byGame": [
+              {
+                "game": "ets2",
+                "acceptedTrips": 2,
+                "actualDistanceM": "400000"
+              },
+              {
+                "game": "ats",
+                "acceptedTrips": 1,
+                "actualDistanceM": "12500.5"
+              }
             ]
           }
         },

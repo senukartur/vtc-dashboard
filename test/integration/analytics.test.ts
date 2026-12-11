@@ -340,6 +340,10 @@ test("processes small known dataset with cross-midnight, aliases, rejected and p
   expect(m1Data.acceptedTrips).toBe(2);
   expect(m1Data.actualDistanceM).toBe("350000");
   expect(m1Data.projectionPending).toBe(true);
+  expect(m1Data.byGame).toEqual([
+    { game: "ets2", acceptedTrips: 2, actualDistanceM: "350000" },
+    { game: "ats", acceptedTrips: 0, actualDistanceM: "0" },
+  ]);
 
   // 5. Query Member Analytics for Driver 2
   const m2Res = await app.inject({
@@ -352,6 +356,10 @@ test("processes small known dataset with cross-midnight, aliases, rejected and p
   expect(m2Data.acceptedTrips).toBe(1);
   expect(m2Data.actualDistanceM).toBe("80000");
   expect(m2Data.projectionPending).toBe(false);
+  expect(m2Data.byGame).toEqual([
+    { game: "ets2", acceptedTrips: 0, actualDistanceM: "0" },
+    { game: "ats", acceptedTrips: 1, actualDistanceM: "80000" },
+  ]);
 
   // 6. Leaderboard query
   const lbRes = await app.inject({

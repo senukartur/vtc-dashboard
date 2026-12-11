@@ -215,6 +215,7 @@ export function CompanyOverview() {
             deltas={deltas}
             previousRange={previousRange}
             locale={locale}
+            game={effectiveGame}
           />
 
           <div className="dashboard-company-split">
@@ -226,11 +227,13 @@ export function CompanyOverview() {
               granularity={granularity}
               onGranularityChange={setGranularity}
               showGranularity={!allTime}
+              game={effectiveGame}
             />
             <LeaderboardWidget
               query={untilAnchored(leaderboardQuery, anchored)}
               locale={locale}
               self={self ? { id: self.id, nickname: self.nickname } : undefined}
+              game={effectiveGame}
             />
           </div>
 

@@ -4,7 +4,13 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { useSession } from "../../app/Session.js";
 import { CatalogNativeName } from "../../shared/catalog-selectors/CatalogNativeName.js";
-import { accountTimeZone, formatQuantity, formatUtc } from "../../shared/formatting.js";
+import {
+  accountTimeZone,
+  distanceUnit,
+  formatQuantity,
+  formatUtc,
+  type Game,
+} from "../../shared/formatting.js";
 import { isRateLimited, rateLimitSeconds } from "../../shared/rate-limit.js";
 import {
   Dialog,
@@ -251,7 +257,7 @@ export function TripSummary({ trip, link = true }: { trip: DTO["TripSummary"]; l
         <p>
           {trip.owner.nickname} · {label(trip.cargo)}
         </p>
-        <p>{formatQuantity(trip.actualDistanceM, "km", locale)}</p>
+        <p>{formatQuantity(trip.actualDistanceM, distanceUnit(trip.game), locale)}</p>
         <small>
           {trip.sourceKinds.map((s) => t(s)).join(" + ")} · {t("version")} {trip.version}
         </small>
@@ -293,7 +299,13 @@ export function RecordedTelemetryFields({
     </>
   );
 }
-export function EffectiveFacts({ facts }: { facts: DTO["EffectiveTripFacts"] | null | undefined }) {
+export function EffectiveFacts({
+  facts,
+  game,
+}: {
+  facts: DTO["EffectiveTripFacts"] | null | undefined;
+  game: Game;
+}) {
   const { t, i18n } = useTranslation("trips"),
     session = useSession(),
     locale = i18n.resolvedLanguage === "en" ? "en" : "ru",
@@ -318,8 +330,8 @@ export function EffectiveFacts({ facts }: { facts: DTO["EffectiveTripFacts"] | n
           factRevisionId: facts.factRevisionId,
           actualStartAt: formatUtc(facts.actualStartAt, locale, timezone),
           actualCompletedAt: formatUtc(facts.actualCompletedAt, locale, timezone),
-          actualDistanceDisplay: formatQuantity(facts.actualDistanceM, "km", locale),
-          plannedDistanceM: formatQuantity(facts.plannedDistanceM, "km", locale),
+          actualDistanceDisplay: formatQuantity(facts.actualDistanceM, distanceUnit(game), locale),
+          plannedDistanceM: formatQuantity(facts.plannedDistanceM, distanceUnit(game), locale),
           cargoMassDisplay: formatQuantity(facts.cargoMassKg, "t", locale),
         }}
       />

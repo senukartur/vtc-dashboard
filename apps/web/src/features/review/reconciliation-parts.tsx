@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSession } from "../../app/Session.js";
-import { type WorkspaceSummary, useWorkspaceSummary } from "../../app/workspace-summary.js";
+import { useWorkspaceSummary, type WorkspaceSummary } from "../../app/workspace-summary.js";
 import { queryString, useCursorPages } from "../../shared/paging.js";
 import { Pager } from "../../shared/ui/pager.js";
 import { Button, Card, Label } from "../../shared/ui/primitives.js";
@@ -104,7 +104,9 @@ export function MergePair({
             v && (
               <div key={i === 0 ? pair.primaryTripId : pair.secondaryTripId}>
                 <TripSummary trip={v.view === "private" ? v.summary : v} />
-                {v.view === "private" && <EffectiveFacts facts={v.effectiveFacts} />}
+                {v.view === "private" && (
+                  <EffectiveFacts facts={v.effectiveFacts} game={v.summary.game} />
+                )}
               </div>
             ),
         )}

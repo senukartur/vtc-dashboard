@@ -6,7 +6,12 @@ import { useSession } from "../../app/Session.js";
 import { CatalogNativeName } from "../../shared/catalog-selectors/CatalogNativeName.js";
 import { type CatalogList, itemSchema } from "../../shared/catalog-selectors/contracts.js";
 import { useCatalogQuery } from "../../shared/catalog-selectors/queries.js";
-import { accountTimeZone, formatQuantity, formatUtc } from "../../shared/formatting.js";
+import {
+  accountTimeZone,
+  distanceUnit,
+  formatQuantity,
+  formatUtc,
+} from "../../shared/formatting.js";
 import { InfoTip } from "../../shared/ui/info-tip.js";
 import { Badge, Card } from "../../shared/ui/primitives.js";
 import { CompanyLogo } from "../catalogs/CompanyLogo.js";
@@ -143,7 +148,7 @@ export function CorrectionValue({
   const { locale, timezone } = useTripDisplay();
   switch (field) {
     case "actualDistanceM":
-      return <>{formatQuantity(value, "km", locale)}</>;
+      return <>{formatQuantity(value, distanceUnit(game), locale)}</>;
     case "cargoMassKg":
       return <>{formatQuantity(value, "t", locale)}</>;
     case "actualStartAt":
@@ -307,7 +312,7 @@ export function TripRoute({
     fields = revision ? revisionFields(revision) : null,
     times = view ? tripTimes(facts, revision) : null,
     minutes = tripDuration(times),
-    distance = formatRounded(summary.actualDistanceM, "km", locale),
+    distance = formatRounded(summary.actualDistanceM, distanceUnit(summary.game), locale),
     damage = view ? reportedDamage(facts, revision) : null,
     mass = facts ? facts.cargoMassKg : view && !facts ? (fields?.cargoMassKg ?? null) : null,
     outcome = outcomeKey(summary.outcome),
@@ -354,14 +359,7 @@ export function TripRoute({
         {summary.revenue && (
           <div>
             <dt>{t("revenue")}</dt>
-            <dd>
-              {formatTripRevenue(summary.revenue.amount, locale)}
-              {summary.revenue.currency ? (
-                ` ${summary.revenue.currency}`
-              ) : (
-                <small className="trip-muted"> {t("currencyUnknown")}</small>
-              )}
-            </dd>
+            <dd>{formatTripRevenue(summary.revenue, summary.game, locale)}</dd>
           </div>
         )}
         {(mass !== null ||
@@ -602,7 +600,13 @@ export function TripEvidence({ evidence }: { evidence: DTO["Evidence"][] }) {
 }
 
 /** The trip's author-safe sources in server order: kind, receipt, distance and outcome. */
-export function TripSources({ sources }: { sources: DTO["TripStage4Source"][] | undefined }) {
+export function TripSources({
+  sources,
+  game,
+}: {
+  sources: DTO["TripStage4Source"][] | undefined;
+  game: DTO["TripSummary"]["game"];
+}) {
   const { t } = useTranslation("trips"),
     { locale, timezone } = useTripDisplay(),
     id = useId();
@@ -630,7 +634,7 @@ export function TripSources({ sources }: { sources: DTO["TripStage4Source"][] | 
                   </div>
                   <div>
                     <dt>{t("distance")}</dt>
-                    <dd>{formatQuantity(source.actualDistanceM, "km", locale)}</dd>
+                    <dd>{formatQuantity(source.actualDistanceM, distanceUnit(game), locale)}</dd>
                   </div>
                   <div>
                     <dt>{t("outcome")}</dt>
@@ -657,8 +661,10 @@ export function TripSources({ sources }: { sources: DTO["TripStage4Source"][] | 
  */
 export function TripQualificationCheck({
   check,
+  game,
 }: {
   check: DTO["QualificationCheck"] | null | undefined;
+  game: DTO["TripSummary"]["game"];
 }) {
   const { t } = useTranslation("trips"),
     { t: tq } = useTranslation("qualifications"),
@@ -692,7 +698,7 @@ export function TripQualificationCheck({
         <>
           {open && (
             <div id={listId}>
-              <QualificationCheckList check={check} rulesOnly />
+              <QualificationCheckList check={check} game={game} rulesOnly />
             </div>
           )}
           <button
@@ -721,7 +727,9 @@ export function TripDataNote({ view }: { view: DTO["TripPrivate"] }) {
     when = useWhen(),
     summary = view.summary,
     telemetry = view.sources?.find((source) => source.kind === "ets2telemetry"),
-    distance = telemetry ? formatRounded(telemetry.actualDistanceM, "km", locale) : null,
+    distance = telemetry
+      ? formatRounded(telemetry.actualDistanceM, distanceUnit(summary.game), locale)
+      : null,
     revision = view.manualRevision,
     credit = creditState(summary),
     lines: { key: string; text: string }[] = [];

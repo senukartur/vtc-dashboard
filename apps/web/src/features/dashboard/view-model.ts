@@ -4,7 +4,13 @@
 // and command state stay in the hooks and components. Since VTC-148 it also builds the statistics
 // request paths and the place, leaderboard and breakdown views, and since VTC-159 the period
 // comparisons of the company KPIs and the personal month.
-import { formatQuantity, formatUtc, type Locale } from "../../shared/formatting.js";
+import {
+  type DistanceUnit,
+  distanceUnit,
+  formatQuantity,
+  formatUtc,
+  type Locale,
+} from "../../shared/formatting.js";
 import { AccountFailure } from "../account/transport.js";
 import type { EventPhase, ResponseValue } from "../events/view-model.js";
 import {
@@ -110,7 +116,7 @@ export function recentTripRow(
     origin: trip.origin?.label ?? unknown,
     destination: trip.destination?.label ?? unknown,
     fallback: !!trip.origin?.englishFallback || !!trip.destination?.englishFallback,
-    distance: formatQuantity(trip.actualDistanceM, "km", locale),
+    distance: formatQuantity(trip.actualDistanceM, distanceUnit(trip.game), locale),
     countedAt: formatUtc(trip.reportingAt, locale, timezone),
   };
 }
@@ -421,8 +427,11 @@ export function companyDeltas(
 }
 
 /** The average accepted trip of the analytics totals, or null without trips. */
-export function averageTripM(analytics: { actualDistanceM: string; acceptedTrips: number }) {
-  return averageDistanceM(analytics.actualDistanceM, analytics.acceptedTrips);
+export function averageTripM(
+  analytics: { actualDistanceM: string; acceptedTrips: number },
+  unit: DistanceUnit = "km",
+) {
+  return averageDistanceM(analytics.actualDistanceM, analytics.acceptedTrips, unit);
 }
 
 /**

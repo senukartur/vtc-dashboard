@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { publicContent, type PublicLocale } from "./content.js";
+import { type PublicLocale, publicContent } from "./content.js";
 import { readCompanyStats, statsView } from "./stats.js";
 
 /**
@@ -28,7 +28,10 @@ export function StatsBand({ locale }: { locale: PublicLocale }) {
         {view.tiles.map((tile) => (
           <div key={tile.key} className="landing-stat">
             <dt>{tile.label}</dt>
-            <dd>{tile.value}</dd>
+            <dd>
+              {tile.value}
+              {tile.detail && <span className="landing-stat-detail">{tile.detail}</span>}
+            </dd>
           </div>
         ))}
       </dl>

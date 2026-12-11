@@ -1202,11 +1202,22 @@ test("decision counts partition own trips and active/correction axes deliberatel
     counts: { unassessed: 1, pendingReview: 1, accepted: 1, rejected: 1 },
     activeTrips: 4,
     correctionPending: 1,
-    lifetimeTotals: { acceptedTrips: 1, actualDistanceM: "0" },
+    lifetimeTotals: {
+      acceptedTrips: 1,
+      actualDistanceM: "0",
+      byGame: [
+        { game: "ets2", acceptedTrips: 1, actualDistanceM: "0" },
+        { game: "ats", acceptedTrips: 0, actualDistanceM: "0" },
+      ],
+    },
   });
   expect((await service.status(other)).lifetimeTotals).toEqual({
     acceptedTrips: 0,
     actualDistanceM: "0",
+    byGame: [
+      { game: "ets2", acceptedTrips: 0, actualDistanceM: "0" },
+      { game: "ats", acceptedTrips: 0, actualDistanceM: "0" },
+    ],
   });
 });
 test("restrictive relationships retain historical ownership and normalized evidence", async () => {

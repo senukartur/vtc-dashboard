@@ -198,7 +198,9 @@ export function DecisionPanel({
     evidence = review && (revision || review.trip.evidence.length > 0) && (
       <EvidenceList evidence={review.trip.evidence} />
     ),
-    check = review && <ReviewQualificationCheck check={review.qualificationCheck} />,
+    check = review && (
+      <ReviewQualificationCheck check={review.qualificationCheck} game={review.trip.summary.game} />
+    ),
     log = review && <ReviewHistory items={history} timezone={timezone} staged={staged} />,
     correction = review && proposalMode && (
       <CorrectionComparison trip={review.trip} mode={proposalMode} />

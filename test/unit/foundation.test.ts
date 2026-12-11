@@ -4,11 +4,15 @@ import addFormats from "ajv-formats";
 import { describe, expect, test } from "vitest";
 import { createFoundationMocks, fixtureId } from "../../apps/web/src/features/foundation/mocks.ts";
 import {
+  baseFromDisplay,
   chartGeometry,
   decimalShift,
+  displayThousandths,
+  distanceUnit,
   formatDecimal,
   formatQuantity,
   formatUtc,
+  gameCurrency,
 } from "../../apps/web/src/shared/formatting.ts";
 import i18n from "../../apps/web/src/shared/i18n.ts";
 
@@ -26,6 +30,25 @@ describe("lossless browser presentation", () => {
   test("absence is distinct from zero and malformed decimal inputs fail closed", () => {
     expect(formatQuantity(null, "km", "en")).toBe("Unavailable");
     expect(formatQuantity("0", "km", "en")).toBe("0 km");
+  });
+  test("converts metres to miles for ATS and entered miles back to exact metres", () => {
+    expect(distanceUnit("ats")).toBe("mi");
+    expect(distanceUnit("ets2")).toBe("km");
+    expect(distanceUnit(null)).toBe("km");
+    expect(gameCurrency("ats")).toBe("USD");
+    expect(gameCurrency("ets2")).toBe("EUR");
+    expect(displayThousandths("1609.344", "mi")).toBe("1000");
+    expect(displayThousandths("250000", "mi")).toBe("155343");
+    expect(displayThousandths("12500.5", "km")).toBe("12500.5");
+    expect(formatQuantity("1609344", "mi", "en")).toBe("1,000 mi");
+    expect(formatQuantity("250000", "mi", "ru")).toBe("155,343 миль");
+    expect(baseFromDisplay("1", "mi")).toBe("1609.344");
+    expect(baseFromDisplay("155.343", "mi")).toBe("250000.324992");
+    expect(baseFromDisplay("0.0000001", "mi")).toBe("0.0001609344");
+    expect(baseFromDisplay("12.5", "km")).toBe("12500");
+    expect(baseFromDisplay("0.0015", "t")).toBe("1.5");
+    const huge = "9007199254740993123456";
+    expect(displayThousandths(baseFromDisplay(huge, "mi"), "mi")).toBe(`${huge}000`);
     expect(formatDecimal(null, "ru")).toBe("Недоступно");
     for (const value of ["01", "-1", "1e3", "1,5", "NaN", ""])
       expect(() => decimalShift(value, 3)).toThrow("INVALID_DECIMAL");

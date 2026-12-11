@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { CatalogNativeName } from "../../shared/catalog-selectors/CatalogNativeName.js";
-import { formatQuantity, formatUtc } from "../../shared/formatting.js";
+import { distanceUnit, formatQuantity, formatUtc } from "../../shared/formatting.js";
 import { DataTable, type DataTableColumn, type DataTableProps } from "../../shared/ui/DataTable.js";
 import { Badge } from "../../shared/ui/primitives.js";
 import { shortDate } from "../review/review-model.js";
@@ -195,7 +195,11 @@ export function TripTable({
       className: "trips-col-distance",
       cell: (trip) => (
         <span className="trips-distance">
-          {formatQuantity(roundedTripDistanceM(trip.actualDistanceM), "km", locale)}
+          {formatQuantity(
+            roundedTripDistanceM(trip.actualDistanceM, distanceUnit(trip.game)),
+            distanceUnit(trip.game),
+            locale,
+          )}
         </span>
       ),
     },
@@ -207,11 +211,7 @@ export function TripTable({
       cell: (trip) =>
         trip.revenue ? (
           <span className="trips-revenue">
-            <span>
-              {formatTripRevenue(trip.revenue.amount, locale)}
-              {trip.revenue.currency ? ` ${trip.revenue.currency}` : ""}
-            </span>
-            {!trip.revenue.currency && <small>{t("currencyUnknown")}</small>}
+            {formatTripRevenue(trip.revenue, trip.game, locale)}
           </span>
         ) : (
           <span className="trips-muted">—</span>

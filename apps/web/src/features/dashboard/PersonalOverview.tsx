@@ -4,7 +4,7 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSession } from "../../app/Session.js";
-import { accountTimeZone, type Locale } from "../../shared/formatting.js";
+import { accountTimeZone, distanceUnit, type Locale } from "../../shared/formatting.js";
 import { isRateLimited, rateLimitSeconds } from "../../shared/rate-limit.js";
 import { RateLimitNotice } from "../../shared/ui/rate-limit-notice.js";
 import { SegmentedControl } from "../../shared/ui/segmented-control.js";
@@ -182,6 +182,7 @@ export function PersonalOverview() {
             place={place}
             month={monthLabel}
             locale={locale}
+            unit={distanceUnit(effectiveGame)}
             onRetry={() => void retryMonth()}
           />
           <MyQualificationWidget
@@ -220,6 +221,7 @@ export function PersonalOverview() {
             displayTimezone={displayTimezone}
             title={t("personal.chartTitle")}
             headingRef={chartHeading}
+            game={effectiveGame}
             failure={
               chartFailed ? (
                 <div className="dashboard-block-error">

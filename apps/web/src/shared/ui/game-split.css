@@ -1,0 +1,4 @@
+/* One game's distance never breaks inside; the split wraps only between the games. */
+.game-split-part {
+  display: inline-block;
+}
