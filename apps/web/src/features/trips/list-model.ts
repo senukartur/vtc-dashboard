@@ -11,7 +11,7 @@ import {
   gameCurrency,
   type Locale,
 } from "../../shared/formatting.js";
-import { bothGames, gameDistanceText } from "../../shared/game-distance.js";
+import { bothGames, gameDistanceText, playedGames } from "../../shared/game-distance.js";
 import { computePeriodDates, periods } from "../dashboard/model.js";
 import { type DTO, tripFilters, validId } from "./transport.js";
 
@@ -28,11 +28,12 @@ export function roundedTripDistanceM(
 
 /**
  * Lifetime accepted distance: kilometres with each game in its own unit, "12 345 km (ETS2 12 000
- * km · ATS 214 mi)", while both games count; one game's total alone reads in that game's unit.
+ * km · ATS 214 mi)", while both games count; a total of one game's trips alone reads in that game's unit.
  */
 export function lifetimeDistance(totals: DTO["LifetimeTripTotals"], locale: Locale): string {
   const split = bothGames(totals.byGame);
-  const only = totals.byGame?.length === 1 ? totals.byGame[0] : undefined;
+  const played = playedGames(totals.byGame);
+  const only = played.length === 1 ? played[0] : undefined;
   if (only) return formatQuantity(only.actualDistanceM, distanceUnit(only.game), locale);
   const total = formatQuantity(totals.actualDistanceM, "km", locale);
   return split

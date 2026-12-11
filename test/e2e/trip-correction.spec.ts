@@ -343,8 +343,9 @@ test(
     const comparison = page.locator(".review-correction");
     await expect(comparison).toBeVisible();
     const distance = comparison.locator("tr[data-field=actualDistanceM]");
-    await expect(distance.getByRole("cell").first()).toContainText("251 km");
-    await expect(distance.getByRole("cell").last()).toContainText("312 km");
+    // An ATS trip: the exact 251 km and 312 km read in miles.
+    await expect(distance.getByRole("cell").first()).toContainText("155.964 mi");
+    await expect(distance.getByRole("cell").last()).toContainText("193.868 mi");
     const cargo = comparison.locator("tr[data-field=cargoId]");
     await expect(cargo.getByRole("cell").first()).toContainText(unlistedCargoCode);
     await expect(cargo.getByRole("cell").last()).toContainText("Fictional lumber");

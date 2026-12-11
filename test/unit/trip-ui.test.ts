@@ -55,6 +55,17 @@ test("lifetime distance keeps kilometres and names each game in its own unit", (
     lifetimeDistance({ acceptedTrips: 1, actualDistanceM: "160934.4", byGame: [ats] }, "ru"),
   ).toBe("100 миль");
   expect(lifetimeDistance({ acceptedTrips: 0, actualDistanceM: "0" }, "en")).toBe("0 km");
+  // A game without accepted trips adds nothing: the other game's total reads in its own unit.
+  expect(
+    lifetimeDistance(
+      {
+        acceptedTrips: 1,
+        actualDistanceM: "160934.4",
+        byGame: [{ ...ets2, acceptedTrips: 0, actualDistanceM: "0" }, ats],
+      },
+      "en",
+    ),
+  ).toBe("100 mi");
 });
 test("trip revenue uses the reported currency, else the game's own", () => {
   const revenue = (amount: string, currency: string | null = null) => ({ amount, currency });

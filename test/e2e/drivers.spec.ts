@@ -187,7 +187,11 @@ test.describe("Compact driver profile", () => {
       const ats = qualification(page, "ATS");
       await expect(ats.getByRole("heading", { level: 2 })).toHaveText("ATS · Highway Driver III");
       await expect(ats.getByText("Next: Highway Driver II")).toBeVisible();
-      await expect(ats.getByRole("definition")).toHaveText(["50 / 80", "61,200 / 100,000 km"]);
+      // ATS progress and conditions read in miles (61,200 / 100,000 km).
+      await expect(ats.getByRole("definition")).toHaveText([
+        "50 / 80",
+        "38,027.917 / 62,137.119 mi",
+      ]);
       // Promotion is automatic, so there is no eligibility or confirmation state to show.
       await expect(page.getByText(/Requirements met|awaiting confirmation/)).toHaveCount(0);
       await expect(
@@ -348,7 +352,7 @@ test.describe("Compact driver profile", () => {
       );
       await expect(tripsCard(page).getByRole("row")).toHaveCount(3);
       // The chart follows the game filter: the ATS-only October peak, not the all-games one.
-      await expect(chartCard(page).getByText("Highest: October 2026, 880 km")).toBeVisible();
+      await expect(chartCard(page).getByText("Highest: October 2026, 546.807 mi")).toBeVisible();
       await expect(kpiValues(page)).toHaveText(alphaKpis);
       expect(profileRequests(state).slice(before).sort()).toEqual(
         [
@@ -864,7 +868,7 @@ test.describe("Driver profile reporting-timezone window", () => {
         await expect.poll(() => analyticsRequests(state).length).toBe(2);
         await expect(await lastMonth(page)).toHaveText("November 2026");
         // The table shows the ATS-only month, not the cached all-games one.
-        await expect(november).toHaveText(["292 km", "1"]);
+        await expect(november).toHaveText(["181.44 mi", "1"]);
         expect(analyticsRequests(state)).toEqual([
           novemberWindow,
           windowOf("2025-12-01", "2026-12-01", "ats"),

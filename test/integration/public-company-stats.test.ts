@@ -416,6 +416,9 @@ test("I4: the response is a closed anonymous aggregate regardless of cookies", a
     "acceptedTrips",
     "actualDistanceM",
     "games",
+    // Company totals per game, so the landing can show each game in its own unit.
+    "byGame",
+    "game",
   ]);
   const keys = (value: unknown): string[] =>
     value && typeof value === "object"

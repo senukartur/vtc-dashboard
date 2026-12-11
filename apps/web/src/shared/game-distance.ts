@@ -1,7 +1,7 @@
 // Totals over both games stay in kilometres; the per-game split shows each game in its own unit.
 import { distanceUnit, formatQuantity, type Game, type Locale } from "./formatting.js";
 
-export type GameDistance = { game: Game; actualDistanceM: string };
+export type GameDistance = { game: Game; actualDistanceM: string; acceptedTrips?: number };
 
 const gameName: Record<Game, string> = { ets2: "ETS2", ats: "ATS" };
 
@@ -10,10 +10,18 @@ export function gameDistanceText(item: GameDistance, locale: Locale) {
   return `${gameName[item.game]} ${formatQuantity(item.actualDistanceM, distanceUnit(item.game), locale)}`;
 }
 
-/** Both games' split, or null unless the totals cover both (a filtered total is one game). */
+/** The games of a total that have accepted trips; a split adds nothing for a game without any. */
+export function playedGames<T extends GameDistance>(byGame: readonly T[] | undefined) {
+  return (byGame ?? []).filter(
+    (item) => item.acceptedTrips === undefined || item.acceptedTrips > 0,
+  );
+}
+
+/** Both games' split, or null unless both have trips in the total (a filtered total is one game). */
 export function bothGames<T extends GameDistance>(byGame: readonly T[] | undefined) {
-  const ets2 = byGame?.find((item) => item.game === "ets2");
-  const ats = byGame?.find((item) => item.game === "ats");
+  const played = playedGames(byGame);
+  const ets2 = played.find((item) => item.game === "ets2");
+  const ats = played.find((item) => item.game === "ats");
   return ets2 && ats ? ([ets2, ats] as const) : null;
 }
 
@@ -30,7 +38,7 @@ const tip = {
   },
 } as const;
 
-/** The ⓘ label, title and text of a total over both games. */
+/** The info-tip label, title and text of a total over both games. */
 export function mixedDistanceTip(locale: Locale) {
   return tip[locale];
 }

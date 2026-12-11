@@ -91,6 +91,14 @@
 .dashboard-page .dashboard-kpi dd {
   margin: 0;
 }
+/* The info tip of a combined total keeps its full target but sits in the label line without
+   making it taller, so the values stay aligned and nothing shifts when the split arrives. */
+.dashboard-page .dashboard-kpi dt .info-tip-trigger,
+.dashboard-page .dashboard-month-stats dt .info-tip-trigger {
+  margin-block: calc((var(--font-small) * 1.3 - var(--target-min)) / 2);
+  /* Top alignment makes the shortened box exactly one line; middle adds a sub-pixel offset. */
+  vertical-align: top;
+}
 .dashboard-page .dashboard-kpi-value {
   min-height: 24px;
   color: var(--foreground);

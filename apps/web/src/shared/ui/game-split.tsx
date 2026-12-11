@@ -21,7 +21,7 @@ export function GameDistanceSplit({
   );
 }
 
-/** The ⓘ next to a total over both games. */
+/** The info tip next to a total over both games. */
 export function MixedDistanceTip({ locale }: { locale: Locale }) {
   const text = mixedDistanceTip(locale);
   return (
